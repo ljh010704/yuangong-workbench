@@ -62,6 +62,17 @@ export default function App() {
     }
   }, [showToast])
 
+  // 处理邮件验证链接（已登录态打开 #verify-email=<token>）
+  useEffect(() => {
+    const m = location.hash.match(/^#verify-email=([^&]+)$/)
+    if (!m || !token) return
+    const tok = decodeURIComponent(m[1])
+    history.replaceState(null, '', location.pathname + location.search)
+    api('/accounts/public/verify', 'POST', { token: tok })
+      .then(r => showToast(r.message || '找回邮箱已验证'))
+      .catch(e => showToast(e.message || '邮箱验证失败', 'error'))
+  }, [token, showToast])
+
   useEffect(() => {
     if (token) refresh(true)
     const onOffline = () => setNetBanner(true)
@@ -150,7 +161,7 @@ export default function App() {
         </div>
       </aside>
       {/* 主区 */}
-      <div className="flex-1 md:ml-[228px] px-6 md:px-10 py-8 max-w-[1700px]">
+      <div className="flex-1 min-w-0 md:ml-[228px] px-4 md:px-10 py-6 md:py-8 pb-24 md:pb-8 max-w-[1700px]">
         <header className="flex justify-between items-center gap-4 mb-5">
           <div>
             <span className="eyebrow">{boss ? '老板视角 · 待办与决策' : '员工视角 · 当前任务'}</span>
@@ -326,7 +337,7 @@ function RequestModalHost() {
         <p className="text-muted text-[13px] mt-2">{task ? task.shop_ids.map(id => data.shops.find(s => s.id === id)?.alias).filter(Boolean).join(' / ') : ''} · 提交人 {data.employees.find(e => e.id === r.employee_id)?.name || data.employees.find(e => e.id === r.employee_id)?.username || '员工'}</p>
         {detailRows.length > 0 && (
           <div className="mt-4 bg-surface-2 border border-line rounded-xl p-4 text-[13px] space-y-1.5">
-            {detailRows.map(([k, v]) => <p key={k + v}><b className="text-ink-2">{k}：</b><span className="text-ink">{v}</span></p>)}
+            {detailRows.map(([k, v], idx) => <p key={k + "-" + idx}><b className="text-ink-2">{k}：</b><span className="text-ink">{v}</span></p>)}
           </div>
         )}
         {/* 员工随提交附带的截图证据（求助在顶层，日常提交在 result 内） */}

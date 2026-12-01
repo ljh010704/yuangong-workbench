@@ -1,30 +1,66 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { api, saveToken, remembered, REMEMBER_DURATION } from '../lib/api.js'
 import ModalShell, { ModalHead } from '../components/ui/ModalShell.jsx'
 
 export default function Login({ onLogin, rememberState }) {
   const rememberedLogin = remembered()
-  const [username, setUsername] = useState(rememberedLogin?.username || '')
+  const [username, setUsername] = useState(() => {
+    try { return rememberedLogin?.username || localStorage.getItem('ops_login_username') || '' } catch (e) { return '' }
+  })
   const [password, setPassword] = useState('')
   const [remember, setRemember] = useState(false)
+  const [captcha, setCaptcha] = useState(null) // { id, question }
+  const [captchaAnswer, setCaptchaAnswer] = useState('')
   const [error, setError] = useState(null)
   const [busy, setBusy] = useState(false)
-  const [dialog, setDialog] = useState(null) // 'register' | 'forgot'
+  const [dialog, setDialog] = useState(null) // 'register' | 'forgot' | { type: 'verify' | 'reset', token }
+
+  useEffect(() => {
+    const parseHash = () => {
+      const h = location.hash || ''
+      const mv = h.match(/^#verify-email=([^&]+)$/)
+      if (mv) {
+        history.replaceState(null, '', location.pathname + location.search)
+        setDialog({ type: 'verify', token: decodeURIComponent(mv[1]) })
+        return
+      }
+      const mr = h.match(/^#reset-password=([^&]+)$/)
+      if (mr) {
+        history.replaceState(null, '', location.pathname + location.search)
+        setDialog({ type: 'reset', token: decodeURIComponent(mr[1]) })
+      }
+    }
+    parseHash()
+    window.addEventListener('hashchange', parseHash)
+    return () => window.removeEventListener('hashchange', parseHash)
+  }, [])
 
   const submit = async e => {
     e.preventDefault()
     if (busy) return
     setBusy(true); setError(null)
     try {
-      const r = await api('/login', 'POST', { username: username, password: password })
-      saveToken(r.token, remember ? Date.now() + REMEMBER_DURATION : 0)
-      if (remember && r.username) {
-        try { localStorage.setItem('ops_login_username', username) } catch (err) {}
+      const payload = { username: username.trim(), password }
+      if (captcha) {
+        payload.captcha_id = captcha.id
+        payload.captcha_answer = captchaAnswer.trim()
       }
+      const r = await api('/login', 'POST', payload)
+      saveToken(r.token, remember ? Date.now() + REMEMBER_DURATION : 0)
+      try {
+        if (remember) localStorage.setItem('ops_login_username', username.trim())
+        else localStorage.removeItem('ops_login_username')
+      } catch (err) {}
+      setCaptcha(null); setCaptchaAnswer('')
       onLogin(r, remember)
     } catch (err) {
-      setError(err.message || '登录失败')
-      if (err.captcha) setError(err.message + '（需要验证码，请刷新页面重试）')
+      if (err.captcha) {
+        setCaptcha(err.captcha)
+        setCaptchaAnswer('')
+        setError(err.message || '请完成下方验证后重试')
+      } else {
+        setError(err.message || '登录失败')
+      }
     } finally { setBusy(false) }
   }
 
@@ -50,6 +86,13 @@ export default function Login({ onLogin, rememberState }) {
             <input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} className="w-5 h-5" />
             在个人设备保持登录（最长约3天）
           </label>
+          {captcha && (
+            <label className="block text-[13px] font-semibold text-ink-2 mb-1 mt-4">
+              安全验证：{captcha.question}
+              <input value={captchaAnswer} onChange={e => setCaptchaAnswer(e.target.value)} inputMode="numeric" required placeholder="请输入计算结果"
+                className="w-full border border-line-strong rounded-[10px] px-3 py-3 mt-2 text-base bg-white focus:border-accent focus:outline-2 focus:outline-accent/45" />
+            </label>
+          )}
           {error && <p role="alert" className="text-danger text-[13px] mt-3">{error}</p>}
           <button type="submit" disabled={busy} className="btn-primary w-full mt-5">
             {busy ? '登录中…' : '登录'}
@@ -63,9 +106,9 @@ export default function Login({ onLogin, rememberState }) {
       </section>
       <aside className="login-aside hidden lg:flex flex-col justify-center rounded-[22px] border border-[#f3d9ae] px-12 py-20 min-h-[600px] shadow-soft"
         style={{ background: 'radial-gradient(circle at 80% 10%, #fde3bd 0%, transparent 50%), linear-gradient(150deg,#fdf1e0,#faf3e6 55%,#fdeedd)' }}>
-        <span className="text-accent-deep tracking-[1.5px] text-[15px] font-bold">当前试点店铺</span>
+        <span className="text-accent-deep tracking-[1.5px] text-[15px] font-bold">核心运营协同</span>
         <div className="mt-8 space-y-6">
-          {['A|赖胖子零食铺', 'B|万客来零食精选小铺', 'C|三七食品创意屋'].map(x => {
+          {['1|任务派单、计时与老板验收', '2|选品池收集、限售核验与上架登记', '3|多店售后跟踪与经营日报'].map(x => {
             const [mark, name] = x.split('|')
             return (
               <div key={mark} className="flex items-center gap-3 text-[16px] font-bold text-ink-2">
@@ -78,6 +121,8 @@ export default function Login({ onLogin, rememberState }) {
       </aside>
       {dialog === 'register' && <RegisterModal onClose={() => setDialog(null)} />}
       {dialog === 'forgot' && <ForgotModal onClose={() => setDialog(null)} />}
+      {dialog?.type === 'verify' && <EmailVerifyModal token={dialog.token} onClose={() => setDialog(null)} />}
+      {dialog?.type === 'reset' && <EmailResetModal token={dialog.token} onClose={() => setDialog(null)} />}
     </div>
   )
 }
@@ -179,6 +224,68 @@ function ForgotModal({ onClose }) {
         {error && <p role="alert" className="text-danger text-[13px] mt-2">{error}</p>}
         <div className="flex justify-end mt-4">
           <button type="submit" disabled={busy || !email.trim()} className="btn-primary text-sm">{busy ? '发送中…' : '发送密码重置邮件'}</button>
+        </div>
+      </form>
+    </ModalShell>
+  )
+}
+
+function EmailVerifyModal({ token, onClose }) {
+  const [status, setStatus] = useState('loading')
+  const [msg, setMsg] = useState('正在验证找回邮箱…')
+  useEffect(() => {
+    api('/accounts/public/verify', 'POST', { token })
+      .then(r => { setStatus('ok'); setMsg(r.message || '找回邮箱已验证') })
+      .catch(err => { setStatus('err'); setMsg(err.message || '验证链接无效或已过期') })
+  }, [token])
+  return (
+    <ModalShell onClose={onClose} width={440} label="验证找回邮箱">
+      <ModalHead eyebrow="邮箱验证" title={status === 'ok' ? '验证成功' : status === 'err' ? '验证失败' : '正在验证'} onClose={onClose} />
+      <p className={'text-[14px] mt-4 ' + (status === 'err' ? 'text-danger' : 'text-ink-2')}>{msg}</p>
+      <div className="flex justify-end mt-5"><button className="btn-primary text-sm" onClick={onClose}>返回登录</button></div>
+    </ModalShell>
+  )
+}
+
+function EmailResetModal({ token, onClose }) {
+  const [password, setPassword] = useState('')
+  const [password2, setPassword2] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState(null)
+  const [done, setDone] = useState(null)
+  const send = async e => {
+    e.preventDefault()
+    if (busy) return
+    if (password !== password2) { setError('两次输入的新密码不一致'); return }
+    setBusy(true); setError(null)
+    try {
+      const r = await api('/accounts/public/reset', 'POST', { token, new_password: password })
+      setDone(r.message || '密码已重置，请使用新密码登录。')
+    } catch (err) { setError(err.message || '重置失败') }
+    finally { setBusy(false) }
+  }
+  if (done) {
+    return (
+      <ModalShell onClose={onClose} width={440} label="重置密码">
+        <ModalHead eyebrow="找回密码" title="密码已重置" onClose={onClose} />
+        <p className="text-ink-2 text-[14px] mt-4">{done}</p>
+        <div className="flex justify-end mt-5"><button className="btn-primary text-sm" onClick={onClose}>去登录</button></div>
+      </ModalShell>
+    )
+  }
+  return (
+    <ModalShell onClose={onClose} width={440} label="重置密码">
+      <ModalHead eyebrow="找回密码" title="设置新密码" onClose={onClose} />
+      <form onSubmit={send} className="mt-3">
+        <label className="block text-[13px] font-semibold text-ink-2 mt-3">新密码（至少 8 位）
+          <input type="password" value={password} onChange={e => setPassword(e.target.value)} className={inputCls} autoComplete="new-password" required />
+        </label>
+        <label className="block text-[13px] font-semibold text-ink-2 mt-3">确认新密码
+          <input type="password" value={password2} onChange={e => setPassword2(e.target.value)} className={inputCls} autoComplete="new-password" required />
+        </label>
+        {error && <p role="alert" className="text-danger text-[13px] mt-2">{error}</p>}
+        <div className="flex justify-end mt-4">
+          <button type="submit" disabled={busy || !password} className="btn-primary text-sm">{busy ? '提交中…' : '确认重置密码'}</button>
         </div>
       </form>
     </ModalShell>

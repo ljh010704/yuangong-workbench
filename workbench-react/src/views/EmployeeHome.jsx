@@ -9,6 +9,7 @@ import { persistEvidence, evidenceIds } from '../lib/images.js'
 
 // ── 员工首页：focus 卡（三主按钮全接通）+ 当日工作安排 + 后续任务队列 ──
 export default function EmployeeHome({ data, refresh, showToast }) {
+  const [showHistoryDaily, setShowHistoryDaily] = useState(false)
   const current = data.tasks.find(t => t.status === 'active' && t.employee_id === data.me.id)
   const today = new Date(data.server_time * 1000).toLocaleDateString('en-CA', { timeZone: 'Asia/Shanghai' })
   const daily = data.tasks.filter(t => t.daily && (t.daily.day === today || !['completed', 'submitted', 'covered', 'retired', 'withdrawn'].includes(t.status)))
@@ -78,12 +79,33 @@ export default function EmployeeHome({ data, refresh, showToast }) {
           <p className="source-note mt-3">填写结果后提交，等待老板验收；提交后系统会安排下一项。</p>
         </div>
       )}
-      {/* 当日工作安排 */}
+      {/* 当日工作安排：默认展示今日与紧急项，历史未结按需折叠 */}
       <section className="panel mt-5">
         <h3 className="font-bold mb-1">当日工作安排</h3>
         <p className="source-note mb-3">先处理正在进行中的任务；后续任务可以提前查看说明。</p>
-        {daily.length === 0 && <p className="text-muted">当日暂无安排。</p>}
-        {daily.map(task => <DailyItem key={task.id} task={task} data={data} today={today} acting={acting} runAction={runAction} />)}
+        {(() => {
+          const todayDaily = daily.filter(t => t.daily?.day === today || t.urgent || t.status === 'active')
+          const historyDaily = daily.filter(t => !(t.daily?.day === today || t.urgent || t.status === 'active'))
+          return (
+            <>
+              {todayDaily.length === 0 && historyDaily.length === 0 && <p className="text-muted">当日暂无安排。</p>}
+              {todayDaily.length === 0 && historyDaily.length > 0 && <p className="text-muted text-sm mb-2">今日暂无新安排，下方有 {historyDaily.length} 项历史未结任务。</p>}
+              {todayDaily.map(task => <DailyItem key={task.id} task={task} data={data} today={today} acting={acting} runAction={runAction} />)}
+              {historyDaily.length > 0 && (
+                <div className="mt-3 pt-3 border-t border-line">
+                  <button type="button" onClick={() => setShowHistoryDaily(v => !v)} className="btn text-xs">
+                    {showHistoryDaily ? '收起历史未结安排' : `展开历史未结安排（${historyDaily.length} 项）`}
+                  </button>
+                  {showHistoryDaily && (
+                    <div className="mt-2">
+                      {historyDaily.map(task => <DailyItem key={task.id} task={task} data={data} today={today} acting={acting} runAction={runAction} />)}
+                    </div>
+                  )}
+                </div>
+              )}
+            </>
+          )
+        })()}
       </section>
       {/* 后续任务队列：四态 */}
       <section className="panel mt-5">

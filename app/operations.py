@@ -626,9 +626,26 @@ class Operations:
             active.append({'id':r['id'],'processing_seconds':seconds})
         return {'revision':revision,'server_time':self.clock(),'active':active}
 
-    def serialize_task(self,db,row):
-        t=dict(row);t['shop_ids']=json.loads(t['shop_ids']);t['processing_seconds']=t['elapsed_seconds']+self.leave.working_seconds(db,t['employee_id'],t['active_since'],self.clock(),json.loads(t['active_schedule']) or self.settings(db))
-        t['long_running']=t['status']=='active' and t['processing_seconds']>self.settings(db)['long_task_minutes']*60
+    def serialize_task(self,db,row,prefetch=None):
+        t=dict(row);t['shop_ids']=json.loads(t['shop_ids'])
+        bset=prefetch['settings'] if prefetch else self.settings(db)
+        now=prefetch['now'] if prefetch else self.clock()
+        if t['active_since'] is not None:
+            t['processing_seconds']=t['elapsed_seconds']+self.leave.working_seconds(db,t['employee_id'],t['active_since'],now,json.loads(t['active_schedule']) or bset)
+        else:
+            t['processing_seconds']=t['elapsed_seconds']
+        t['long_running']=t['status']=='active' and t['processing_seconds']>bset['long_task_minutes']*60
+        if prefetch is not None:
+            tid=t['id']
+            t['last_finished_at']=prefetch['last_finished'].get(tid)
+            t['engine_sync']='synced' if t['engine_id'] else 'pending'
+            t['plan']=prefetch['plans'].get(tid)
+            t['daily']=self.daily.get(db,tid) if tid in prefetch['daily_ids'] else None
+            t['startup_owner']=prefetch['startup_owners'].get(tid)
+            t['deadline_at']=prefetch['deadlines'].get(tid)
+            t['product_execution']=prefetch['executions'].get(tid)
+            t['dispatch_group']=prefetch['groups'].get(tid)
+            return t
         t['last_finished_at']=db.execute("SELECT MAX(created) FROM events WHERE task_id=? AND action IN ('complete','approve')",(t['id'],)).fetchone()[0]
         t['engine_sync']='synced' if t['engine_id'] else 'pending'
         plan=db.execute('SELECT day,source_id,trigger,priority FROM task_plan_items WHERE task_id=?',(t['id'],)).fetchone()
@@ -643,19 +660,40 @@ class Operations:
     def bootstrap(self, db, user, boss):
         channel,channel_error=self.delivery.config()
         uid=user['id'];params=() if boss else (uid,)
-        tasks=[self.serialize_task(db,r) for r in db.execute("SELECT * FROM tasks WHERE status!='archived'"+('' if boss else ' AND employee_id=?')+' ORDER BY urgent DESC,created',params)]
+        now=self.clock();bset_cache=self.settings(db)
+        task_rows=db.execute("SELECT * FROM tasks WHERE status!='archived'"+('' if boss else ' AND employee_id=?')+' ORDER BY urgent DESC,created',params).fetchall()
+        # 批量预取关联表，消除 bootstrap 逐条任务的 N+1 查询
+        deadlines={}
+        for r in db.execute('SELECT task_id,deadline_at FROM employee_applications WHERE deadline_at IS NOT NULL'):
+            deadlines.setdefault(r['task_id'],r['deadline_at'])
+        for r in db.execute('SELECT task_id,deadline_at FROM manual_task_deadlines'):
+            deadlines[r['task_id']]=r['deadline_at']
+        prefetch={
+            'settings':bset_cache,
+            'now':now,
+            'last_finished':{r['task_id']:r['m'] for r in db.execute("SELECT task_id,MAX(created) AS m FROM events WHERE action IN ('complete','approve') GROUP BY task_id")},
+            'plans':{r['task_id']:{'day':r['day'],'source_id':r['source_id'],'trigger':r['trigger'],'priority':r['priority']} for r in db.execute('SELECT task_id,day,source_id,trigger,priority FROM task_plan_items')},
+            'daily_ids':{r[0] for r in db.execute('SELECT task_id FROM daily_work_tasks')},
+            'startup_owners':{r['task_id']:{'shop_id':r['shop_id'],'day_number':r['day_number'],'source_id':r['source_id']} for r in db.execute('SELECT task_id,shop_id,day_number,source_id FROM startup_owner_tasks')},
+            'deadlines':deadlines,
+            'executions':{r['execution_task']:{'id':r['id'],'kind':r['kind'],'decision':r['decision']} for r in db.execute('SELECT execution_task,id,kind,decision FROM product_exceptions WHERE execution_task IS NOT NULL')},
+            'groups':{r['task_id']:r['group_id'] for r in db.execute('SELECT task_id,group_id FROM dispatch_group_tasks')},
+        }
+        tasks=[self.serialize_task(db,r,prefetch=prefetch) for r in task_rows]
         requests=[dict(r) for r in db.execute("SELECT * FROM requests WHERE task_id IN (SELECT id FROM tasks WHERE status!='archived')"+('' if boss else ' AND ((employee_id=? AND task_id NOT IN (SELECT task_id FROM aftersale_cases) AND task_id NOT IN (SELECT task_id FROM task_issue_links)) OR task_id IN (SELECT task_id FROM aftersale_cases WHERE owner_id=?) OR task_id IN (SELECT l.task_id FROM task_issue_links l JOIN tasks t ON t.id=l.task_id WHERE t.employee_id=?))')+" ORDER BY urgent DESC,CASE kind WHEN 'aftersale' THEN 0 WHEN 'help' THEN 1 WHEN 'approval' THEN 2 ELSE 3 END,created",() if boss else (uid,uid,uid))]
         for r in requests:r['detail']=json.loads(r['detail'])
         notice_scope='' if boss else ' AND (task_id IS NULL OR task_id IN (SELECT id FROM tasks WHERE employee_id=?))'
-        notices=[dict(r) for r in db.execute("SELECT * FROM notifications WHERE user_id=? AND id NOT IN (SELECT notification_id FROM notification_handoffs) AND id NOT IN (SELECT notification_id FROM notification_retractions) AND (task_id IS NULL OR task_id IN (SELECT id FROM tasks WHERE status!='archived')) AND (due_at<=? OR available_at IS NOT NULL)"+notice_scope+' ORDER BY confirmed_at IS NULL DESC,created DESC',(uid,self.clock())+(() if boss else (uid,)))]
+        notices=[dict(r) for r in db.execute("SELECT * FROM notifications WHERE user_id=? AND id NOT IN (SELECT notification_id FROM notification_handoffs) AND id NOT IN (SELECT notification_id FROM notification_retractions) AND (task_id IS NULL OR task_id IN (SELECT id FROM tasks WHERE status!='archived')) AND (due_at<=? OR available_at IS NOT NULL)"+notice_scope+' ORDER BY confirmed_at IS NULL DESC,created DESC',(uid,now)+(() if boss else (uid,)))]
         tracking=[dict(r) for r in db.execute("SELECT n.*,t.title AS task_title FROM notifications n LEFT JOIN tasks t ON t.id=n.task_id WHERE n.kind IN ('dispatch','reply','reminder') AND (n.task_id IS NULL OR t.status!='archived') ORDER BY n.created DESC LIMIT 100")] if boss else []
         from notification_provider import LABELS
+        deliveries={r['notification_id']:r for r in db.execute('SELECT notification_id,status,attempted_at FROM notification_delivery')}
+        handoffs={r[0] for r in db.execute('SELECT notification_id FROM notification_handoffs')} if tracking else set()
         for n in notices+tracking:
-            delivery=db.execute('SELECT status,attempted_at FROM notification_delivery WHERE notification_id=?',(n['id'],)).fetchone()
+            delivery=deliveries.get(n['id'])
             n['wechat_label']=LABELS[delivery['status']] if delivery else ('本次不发送微信或为启用前历史消息' if channel.get('enabled') else '渠道未启用')
             if delivery:n['attempted_at']=delivery['attempted_at']
         for n in tracking:
-            n['superseded']=bool(db.execute('SELECT 1 FROM notification_handoffs WHERE notification_id=?',(n['id'],)).fetchone())
+            n['superseded']=n['id'] in handoffs
             n['phase']='已随案件交接' if n['superseded'] else '员工已确认' if n['confirmed_at'] is not None else '站内可见，待确认' if n['available_at'] is not None else '已安排，待工作时段'
         bset=self.settings(db)
         try:
@@ -680,20 +718,23 @@ class Operations:
         task_rows=db.execute("SELECT * FROM tasks WHERE status!='archived'"+('' if boss else ' AND employee_id=?'),() if boss else (user['id'],)).fetchall()
         ids={r['id'] for r in task_rows};owners={r['id']:r['employee_id'] for r in task_rows};rows={str(start+timedelta(days=i)):{'date':str(start+timedelta(days=i)),'submitted':0,'approved':0,'paused':0,'problems':0,'processing_seconds':0,'confirmed':0} for i in range(days)}
         distinct=set()
-        for e in db.execute('SELECT * FROM events ORDER BY created'):
+        start_ts=datetime.combine(start,dtime(),TZ).timestamp()
+        bset=self.settings(db)
+        for e in db.execute('SELECT * FROM events WHERE created>=? ORDER BY created',(start_ts,)):
             if e['task_id'] not in ids:continue
             day=str(datetime.fromtimestamp(e['created'],TZ).date())
             key={'complete':'submitted','approve':'approved','pause':'paused','problem':'problems','ack':'confirmed'}.get(e['action'])
             unique=(day,key,e['task_id'])
             if day in rows and key and (key not in ('submitted','approved') or unique not in distinct):rows[day][key]+=1;distinct.add(unique)
-        spans=[dict(s) for s in db.execute('SELECT * FROM work_spans') if s['task_id'] in ids]
+        spans=[dict(s) for s in db.execute('SELECT * FROM work_spans WHERE stop>=?',(start_ts,)) if s['task_id'] in ids]
         spans.extend({'task_id':r['id'],'start':r['active_since'],'stop':self.clock(),'schedule':r['active_schedule'],'employee_id':r['employee_id']} for r in task_rows if r['active_since'] is not None)
         for s in spans:
             for day,row in rows.items():
                 a=datetime.combine(datetime.fromisoformat(day).date(),dtime(),TZ).timestamp();b=a+86400
-                row['processing_seconds']+=self.leave.working_seconds(db,s['employee_id'] if s['employee_id'] is not None else owners[s['task_id']],max(a,s['start']),min(b,s['stop']),json.loads(s['schedule']) or self.settings(db))
+                if s['stop']<=a or s['start']>=b:continue
+                row['processing_seconds']+=self.leave.working_seconds(db,s['employee_id'] if s['employee_id'] is not None else owners[s['task_id']],max(a,s['start']),min(b,s['stop']),json.loads(s['schedule']) or bset)
         averages=[]
-        for n in db.execute('SELECT task_id,user_id,available_at,confirmed_at FROM notifications WHERE confirmed_at IS NOT NULL AND available_at IS NOT NULL'):
+        for n in db.execute('SELECT task_id,user_id,available_at,confirmed_at FROM notifications WHERE confirmed_at>=? AND available_at IS NOT NULL',(start_ts,)):
             if n['task_id'] in ids and str(datetime.fromtimestamp(n['confirmed_at'],TZ).date()) in rows:
                 averages.append(self.leave.working_seconds(db,n['user_id'],n['available_at'],n['confirmed_at'],self.settings(db)))
         return {'business_daily':self.business.trends(db,user['id'],boss,days) if self.base.config.get('business_enabled') else None,'days':days,'daily':list(rows.values()),'ack_average_seconds':int(sum(averages)/len(averages)) if averages else None,

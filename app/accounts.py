@@ -230,6 +230,16 @@ class Accounts:
                 self.ops.event(db, None, user['id'], 'account_registration_approved', None, {'user_id':uid})
             self.load_staff()
             return {'message':'已确认员工账号，请到店铺管理中分配店铺。'}
+        if path == '/accounts/reject' and method == 'POST':
+            uid=value.get('user_id')
+            self.require(type(uid) is int, '请选择待确认员工。')
+            with self.ops.db() as db:
+                row=db.execute("SELECT * FROM managed_accounts WHERE id=? AND status='pending'", (uid,)).fetchone()
+                self.require(row is not None, '申请不存在或已处理。', 404)
+                db.execute("UPDATE managed_accounts SET status='rejected' WHERE id=? AND status='pending'", (uid,))
+                self.ops.event(db, None, user['id'], 'account_registration_rejected', None, {'user_id':uid, 'username':row['username']})
+            self.revoke(uid)
+            return {'message':'已拒绝该注册申请，名额已释放。'}
         if path == '/accounts' and method == 'GET':
             return {'employees': self.base.config['employees'], 'registration': 'managed',
                     'recovery': 'boss_reset', 'email_recovery_enabled': self.mail.status()['configured']}

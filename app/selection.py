@@ -118,10 +118,18 @@ class Selection:
   except Exception:
    pass
 
+ def _enrich_pool(self):
+  pool = getattr(self, '_pool', None)
+  if pool is None:
+   from concurrent.futures import ThreadPoolExecutor
+   pool = ThreadPoolExecutor(max_workers=3, thread_name_prefix='selection-enrich')
+   self._pool = pool
+  return pool
+
  def enrich_async(self,item_ids):
-  import threading
+  pool = self._enrich_pool()
   for item_id in item_ids or []:
-   threading.Thread(target=self.enrich_item,args=(item_id,),daemon=True).start()
+   pool.submit(self.enrich_item, item_id)
 
  def ingest(self,db,payload,auth='',device='',client_ip=''):
   """采集端上报入库。爱上货格式（states/nodes）优先，其他结构走宽松解析。"""

@@ -1,0 +1,128 @@
+{
+  "1": {
+    "employee": {
+      "source_id": "v4-startup-emp-d1"
+    },
+    "owner": {
+      "source_id": "v4-startup-owner-d1",
+      "description": "新店第1天店主决策核对（推广、定价与风险评估）。"
+    }
+  },
+  "2": {
+    "employee": {
+      "source_id": "v4-startup-emp-d2"
+    },
+    "owner": {
+      "source_id": "v4-startup-owner-d2",
+      "description": "新店第2天店主决策核对（推广、定价与风险评估）。"
+    }
+  },
+  "3": {
+    "employee": {
+      "source_id": "v4-startup-emp-d3"
+    },
+    "owner": {
+      "source_id": "v4-startup-owner-d3",
+      "description": "新店第3天店主决策核对（推广、定价与风险评估）。"
+    }
+  },
+  "4": {
+    "employee": {
+      "source_id": "v4-startup-emp-d4"
+    },
+    "owner": {
+      "source_id": "v4-startup-owner-d4",
+      "description": "新店第4天店主决策核对（推广、定价与风险评估）。"
+    }
+  },
+  "5": {
+    "employee": {
+      "source_id": "v4-startup-emp-d5"
+    },
+    "owner": {
+      "source_id": "v4-startup-owner-d5",
+      "description": "新店第5天店主决策核对（推广、定价与风险评估）。"
+    }
+  },
+  "6": {
+    "employee": {
+      "source_id": "v4-startup-emp-d6"
+    },
+    "owner": {
+      "source_id": "v4-startup-owner-d6",
+      "description": "新店第6天店主决策核对（推广、定价与风险评估）。"
+    }
+  },
+  "7": {
+    "employee": {
+      "source_id": "v4-startup-emp-d7"
+    },
+    "owner": {
+      "source_id": "v4-startup-owner-d7",
+      "description": "新店第7天店主决策核对（推广、定价与风险评估）。"
+    }
+  },
+  "8": {
+    "employee": {
+      "source_id": "v4-startup-emp-d8"
+    },
+    "owner": {
+      "source_id": "v4-startup-owner-d8",
+      "description": "新店第8天店主决策核对（推广、定价与风险评估）。"
+    }
+  },
+  "9": {
+    "employee": {
+      "source_id": "v4-startup-emp-d9"
+    },
+    "owner": {
+      "source_id": "v4-startup-owner-d9",
+      "description": "新店第9天店主决策核对（推广、定价与风险评估）。"
+    }
+  },
+  "10": {
+    "employee": {
+      "source_id": "v4-startup-emp-d10"
+    },
+    "owner": {
+      "source_id": "v4-startup-owner-d10",
+      "description": "新店第10天店主决策核对（推广、定价与风险评估）。"
+    }
+  },
+  "11": {
+    "employee": {
+      "source_id": "v4-startup-emp-d11"
+    },
+    "owner": {
+      "source_id": "v4-startup-owner-d11",
+      "description": "新店第11天店主决策核对（推广、定价与风险评估）。"
+    }
+  },
+  "12": {
+    "employee": {
+      "source_id": "v4-startup-emp-d12"
+    },
+    "owner": {
+      "source_id": "v4-startup-owner-d12",
+      "description": "新店第12天店主决策核对（推广、定价与风险评估）。"
+    }
+  },
+  "13": {
+    "employee": {
+      "source_id": "v4-startup-emp-d13"
+    },
+    "owner": {
+      "source_id": "v4-startup-owner-d13",
+      "description": "新店第13天店主决策核对（推广、定价与风险评估）。"
+    }
+  },
+  "14": {
+    "employee": {
+      "source_id": "v4-startup-emp-d14"
+    },
+    "owner": {
+      "source_id": "v4-startup-owner-d14",
+      "description": "新店第14天店主决策核对（推广、定价与风险评估）。"
+    }
+  }
+}

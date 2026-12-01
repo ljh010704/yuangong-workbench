@@ -206,6 +206,14 @@ function RegistrationsModal({ onClose, refresh, showToast }) {
       showToast(r.message || '已确认员工账号'); await load(); await refresh(true)
     } catch (e) { showToast(e.message, 'error') } finally { setBusy(0) }
   }
+  const reject = async uid => {
+    if (busy) return
+    setBusy(uid)
+    try {
+      const r = await api('/accounts/reject', 'POST', { user_id: uid })
+      showToast(r.message || '已拒绝该注册申请'); await load(); await refresh(true)
+    } catch (e) { showToast(e.message, 'error') } finally { setBusy(0) }
+  }
   return (
     <ModalShell onClose={onClose} label="待确认的员工注册">
       <ModalHead eyebrow="员工账号" title="待确认的员工注册" onClose={onClose} />
@@ -219,7 +227,10 @@ function RegistrationsModal({ onClose, refresh, showToast }) {
                 <b>{r.name || r.username}</b>
                 <p className="text-muted text-xs m-0">注册名 {r.username}</p>
               </div>
-              <button className="btn-primary text-sm" disabled={busy === r.id} onClick={() => approve(r.id)}>{busy === r.id ? '确认中…' : '确认开通'}</button>
+              <div className="flex items-center gap-2">
+                <button className="btn text-sm" disabled={busy === r.id} onClick={() => reject(r.id)}>拒绝</button>
+                <button className="btn-primary text-sm" disabled={busy === r.id} onClick={() => approve(r.id)}>{busy === r.id ? '处理中…' : '确认开通'}</button>
+              </div>
             </div>
           ))}
         </div>
