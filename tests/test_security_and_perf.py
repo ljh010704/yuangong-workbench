@@ -1,0 +1,226 @@
+#!/usr/bin/env python3
+"""Security, XSS, SSRF, auth-bypass, account-reject, and N+1 performance regression tests."""
+import http.client
+import json
+from pathlib import Path
+import sqlite3
+import sys
+import tempfile
+import threading
+import time
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'app'))
+
+import enrich
+import gateway
+from operations import Operations
+
+
+class FakeError(Exception):
+    def __init__(self, message, status=400):
+        self.message, self.status = message, status
+
+
+class FakePolicy:
+    def __init__(self, db_path):
+        self.config = {
+            'workflow_db': str(db_path),
+            'operations_db': str(db_path),
+            'supervisor_ids': [1],
+            'employees': [{'id': 2, 'username': 'emp1', 'name': '员工1'}],
+            'shops': [{'id': 's1', 'alias': 'A', 'name': 'A店'}],
+            'business_enabled': True,
+            'engine_project_id': 1,
+        }
+
+    def actor(self, headers):
+        auth = headers.get('Authorization', '')
+        if auth == 'Bearer boss-token':
+            return {'id': 1, 'username': 'boss'}, True
+        if auth == 'Bearer emp-token':
+            return {'id': 2, 'username': 'emp1'}, False
+        raise gateway.Denied('未登录', 401)
+
+    def upstream(self, method, path, headers=None, body=None):
+        return 200, [('Content-Type', 'application/json')], b'{"ok":true}'
+
+
+class SecurityAndPerfTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp_path = Path(self.tmp.name)
+        self.orig_store_db = gateway.STORE_QUEUE_DB
+        self.orig_app_dist = gateway.app_dist
+        self.orig_here = gateway.HERE
+
+        # Prepare isolated runtime/collector-token & dist-v2
+        (self.tmp_path / 'runtime').mkdir()
+        (self.tmp_path / 'runtime' / 'collector-token').write_text('secret-collector-token-xyz', encoding='utf-8')
+        (self.tmp_path / 'app' / 'dist-v2' / 'assets').mkdir(parents=True)
+        (self.tmp_path / 'app' / 'dist-v2' / 'index.html').write_text('<!doctype html><html><body>OK</body></html>', encoding='utf-8')
+        (self.tmp_path / 'app' / 'dist-v2' / 'assets' / 'logo.svg').write_text('<svg></svg>', encoding='utf-8')
+        (self.tmp_path / 'app' / 'workbench-icon-192.png').write_bytes(b'\x89PNG\r\n\x1a\n')
+
+        gateway.STORE_QUEUE_DB = self.tmp_path / 'runtime' / 'store-queue.db'
+        gateway.HERE = self.tmp_path / 'app'
+        gateway.app_dist = self.tmp_path / 'app' / 'dist-v2'
+
+        self.policy = FakePolicy(self.tmp_path / 'runtime' / 'ops.db')
+        self.ops = Operations(self.policy, FakeError, threading.RLock(), lambda: 1730000000.0)
+        self.server = gateway.ThreadingHTTPServer(('127.0.0.1', 0), gateway.Handler)
+        self.server.policy = self.policy
+        self.server.operations = self.ops
+        self.port = self.server.server_address[1]
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+        gateway.STORE_QUEUE_DB = self.orig_store_db
+        gateway.app_dist = self.orig_app_dist
+        gateway.HERE = self.orig_here
+        self.tmp.cleanup()
+
+    def request(self, method, path, body=None, headers=None):
+        conn = http.client.HTTPConnection('127.0.0.1', self.port, timeout=10)
+        try:
+            hdrs = dict(headers or {})
+            data = None
+            if body is not None:
+                data = json.dumps(body).encode()
+                hdrs.setdefault('Content-Type', 'application/json')
+            conn.request(method, path, body=data, headers=hdrs)
+            resp = conn.getresponse()
+            return resp.status, dict(resp.getheaders()), resp.read()
+        finally:
+            conn.close()
+
+    def test_store_queue_and_a11y_require_auth(self):
+        # Unauthenticated requests must be rejected with 403
+        for method, path, body in [
+            ('GET', '/store-queue', None),
+            ('POST', '/api/a11y/store-add', {'names': 'test'}),
+            ('GET', '/api/a11y/store-task', None),
+            ('POST', '/api/a11y/store-result', {'id': 1, 'status': 'done'}),
+            ('GET', '/api/a11y/selectors', None),
+            ('GET', '/api/a11y/version', None),
+            ('GET', '/api/a11y/apk', None),
+            ('POST', '/api/a11y/failure', {'msg': 'x'}),
+        ]:
+            st, _, _ = self.request(method, path, body)
+            self.assertEqual(st, 403, f'{method} {path} should return 403 without auth')
+
+        # Employee token also denied for boss/collector-only store-queue
+        st, _, _ = self.request('GET', '/store-queue', headers={'Authorization': 'Bearer emp-token'})
+        self.assertEqual(st, 403)
+
+        # Valid collector token or boss token succeeds
+        st, _, _ = self.request('POST', '/api/a11y/store-add', {'names': '<script>alert(1)</script>'},
+                                headers={'X-Collector-Token': 'secret-collector-token-xyz'})
+        self.assertEqual(st, 200)
+
+        # Stored XSS payload must be HTML-escaped in /store-queue
+        st, hdrs, raw = self.request('GET', '/store-queue', headers={'Authorization': 'Bearer boss-token'})
+        self.assertEqual(st, 200)
+        html_text = raw.decode('utf-8')
+        self.assertNotIn('<script>alert(1)</script>', html_text)
+        self.assertIn('&lt;script&gt;alert(1)&lt;/script&gt;', html_text)
+        self.assertIn('Content-Security-Policy', hdrs)
+
+    def test_intake_a11y_auth_bypass_fixed(self):
+        # Even from 127.0.0.1 with arbitrary fake Authorization header, must be rejected!
+        st, _, _ = self.request('POST', '/api/intake-a11y', {'records': []},
+                                headers={'Authorization': 'Bearer totally-fake'})
+        self.assertEqual(st, 403)
+        st, _, _ = self.request('POST', '/api/intake-a11y', {'records': []})
+        self.assertEqual(st, 403)
+        # With valid collector token, succeeds
+        st, _, _ = self.request('POST', '/api/intake-a11y', {'records': []},
+                                headers={'X-Collector-Token': 'secret-collector-token-xyz'})
+        self.assertEqual(st, 200)
+
+    def test_security_headers_docs_block_favicon_and_mime(self):
+        # /workbench has CSP, X-Frame-Options, Referrer-Policy
+        st, hdrs, _ = self.request('GET', '/workbench')
+        self.assertEqual(st, 200)
+        self.assertIn('Content-Security-Policy', hdrs)
+        self.assertEqual(hdrs.get('X-Frame-Options'), 'DENY')
+        self.assertEqual(hdrs.get('Referrer-Policy'), 'strict-origin-when-cross-origin')
+
+        # /api/v1/docs.json must not be publicly accessible
+        st, _, _ = self.request('GET', '/api/v1/docs.json')
+        self.assertIn(st, (401, 403))
+
+        # /favicon.ico returns 200 PNG
+        st, hdrs, _ = self.request('GET', '/favicon.ico')
+        self.assertEqual(st, 200)
+        self.assertEqual(hdrs.get('Content-Type'), 'image/png')
+
+        # /v2/assets/*.svg returns image/svg+xml (not text/css)
+        st, hdrs, _ = self.request('GET', '/v2/assets/logo.svg')
+        self.assertEqual(st, 200)
+        self.assertIn('image/svg+xml', hdrs.get('Content-Type', ''))
+
+    def test_enrich_ssrf_and_flag_injection_blocked(self):
+        for bad_url in [
+            'http://127.0.0.1:3460/api/v1/info',
+            'http://192.168.1.1/admin',
+            'file:///etc/passwd',
+            '-o /tmp/pwned https://v.douyin.com/abc',
+            'https://evil.example.com/v.douyin.com',
+        ]:
+            self.assertEqual(enrich.parse(bad_url), {}, f'Should reject {bad_url}')
+        self.assertTrue(enrich._is_allowed_url('https://v.douyin.com/i12345/'))
+        self.assertFalse(enrich._is_global_ip('127.0.0.1'))
+        self.assertFalse(enrich._is_global_ip('192.168.1.10'))
+        self.assertFalse(enrich._is_global_ip('10.0.0.1'))
+
+    def test_bootstrap_n_plus_one_eliminated(self):
+        # Seed 200 tasks + 200 notifications and count actual SQL statements executed by bootstrap()
+        now = 1730000000.0
+        with self.ops.db() as db:
+            for i in range(200):
+                tid = f'task-{i}'
+                db.execute(
+                    "INSERT INTO tasks(id,title,instructions,employee_id,shop_ids,urgent,status,created,eligible_at,source) "
+                    "VALUES(?,?,?,?,?,'0','queued',?,?,'manual')",
+                    (tid, f'测试任务 {i}', '说明', 2, '["s1"]', now - i * 60, now - i * 60)
+                )
+                db.execute(
+                    "INSERT INTO notifications(id,user_id,task_id,kind,title,body,created,due_at,available_at,dedupe) "
+                    "VALUES(?,?,?,'dispatch','新任务','内容',?,?,?,?)",
+                    (f'noti-{i}', 1, tid, now - i * 60, now - i * 60, now - i * 60, f'dedupe-{i}')
+                )
+        query_count = 0
+        def trace_cb(_sql):
+            nonlocal query_count
+            query_count += 1
+
+        with self.ops.db() as db:
+            db.set_trace_callback(trace_cb)
+            res = self.ops.bootstrap(db, {'id': 1, 'username': 'boss'}, True)
+            db.set_trace_callback(None)
+
+        self.assertGreaterEqual(len(res['tasks']), 200)
+        # Before optimization: 200 tasks * ~9 + 200 notifs * 2 = ~2,200+ SQL queries.
+        # After batch prefetch: constant ~45-80 queries regardless of task/notification count!
+        print(f'\n[PERF] bootstrap() with 200 tasks + 200 notifications executed only {query_count} SQL queries.')
+        self.assertLess(query_count, 120, f'Expected <120 SQL queries, got {query_count}')
+
+    def test_accounts_reject_pending_registration(self):
+        from accounts import Accounts
+        acc = Accounts(self.ops)
+        with self.ops.db() as db:
+            db.execute("INSERT INTO managed_accounts VALUES(99,'spam_user','测试注册','pending',0,1730000000.0)")
+        res = acc.route({'id': 1, 'username': 'boss'}, True, 'POST', '/accounts/reject', {'user_id': 99}, {})
+        self.assertIn('已拒绝', res['message'])
+        with self.ops.db() as db:
+            status = db.execute("SELECT status FROM managed_accounts WHERE id=99").fetchone()[0]
+        self.assertEqual(status, 'rejected')
+
+
+if __name__ == '__main__':
+    unittest.main(verbosity=2)

@@ -6,6 +6,8 @@ from datetime import datetime, timezone
 import http.client
 import hashlib
 import hmac
+import html
+import mimetypes
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
@@ -59,7 +61,8 @@ def store_queue_page():
     fail_n = st.execute("SELECT COUNT(*) FROM store_queue WHERE status='failed'").fetchone()[0]
     st.close()
     trs = ''.join(
-        f"<tr><td>{r[0]}</td><td>{r[1]}</td><td>{r[2]}</td><td>{r[3] or ''}</td><td>{r[4] or ''}</td><td>{r[5] or ''}</td></tr>"
+        f"<tr><td>{html.escape(str(r[0]))}</td><td>{html.escape(str(r[1]))}</td><td>{html.escape(str(r[2]))}</td>"
+        f"<td>{html.escape(str(r[3] or ''))}</td><td>{html.escape(str(r[4] or ''))}</td><td>{html.escape(str(r[5] or ''))}</td></tr>"
         for r in rows)
     return f"""<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>店铺采集队列</title><style>
@@ -77,7 +80,11 @@ table{{border-collapse:collapse;width:100%;margin-top:16px}} td,th{{border:1px s
 <table><tr><th>ID</th><th>店铺名</th><th>状态</th><th>商品数</th><th>备注</th><th>采集时间</th></tr>{trs}</table>
 <script>
 async function add(){{
-  const r = await fetch('/api/a11y/store-add',{{method:'POST',headers:{{'Content-Type':'application/json'}},body:JSON.stringify({{names:document.getElementById('names').value}})}});
+  let tok = sessionStorage.getItem('ops_token') || '';
+  if (!tok) {{ try {{ tok = (JSON.parse(localStorage.getItem('ops_remember_v1') || 'null') || {{}}).token || ''; }} catch (e) {{}} }}
+  const hdrs = {{'Content-Type':'application/json'}};
+  if (tok) hdrs['Authorization'] = 'Bearer ' + tok;
+  const r = await fetch('/api/a11y/store-add',{{method:'POST',headers:hdrs,body:JSON.stringify({{names:document.getElementById('names').value}})}});
   const j = await r.json();
   document.getElementById('msg').textContent = '新增 '+j.added.length+' 个，跳过 '+j.skipped.length+' 个';
   if(j.skipped.length) document.getElementById('msg').textContent += '（'+j.skipped.map(s=>s.name+':'+s.reason).join('，')+'）';
@@ -293,6 +300,24 @@ class Handler(BaseHTTPRequestHandler):
         self.send_data(status, json.dumps(value, ensure_ascii=False).encode(),
                        [('Content-Type', 'application/json; charset=utf-8'), ('Cache-Control', 'no-store')])
 
+    def _valid_collector_token(self):
+        try:
+            expected = (HERE.parent / 'runtime' / 'collector-token').read_text().strip()
+        except OSError:
+            return False
+        supplied = self.headers.get('X-Collector-Token', '')
+        return bool(expected) and hmac.compare_digest(supplied, expected)
+
+    def _require_collector_or_boss(self, headers):
+        if self._valid_collector_token():
+            return
+        try:
+            _, supervisor = self.server.policy.actor(headers)
+        except Denied:
+            raise Denied('需要老板权限或有效采集令牌。', 403)
+        if not supervisor:
+            raise Denied('只有老板或授权采集端可以访问此接口。', 403)
+
     def remote_address(self):
         """真实客户端地址：反向代理之后 client_address 恒为 127.0.0.1，
         限流必须读 X-Real-IP，否则全站共用一份配额。"""
@@ -332,18 +357,42 @@ class Handler(BaseHTTPRequestHandler):
                 )).hexdigest()[:12]
                 self.send_json(200, {'version': version})
                 return
+            if path == '/favicon.ico' and self.command in ('GET', 'HEAD'):
+                icon = HERE / 'workbench-icon-192.png'
+                if icon.exists():
+                    self.send_data(200, icon.read_bytes(), [('Content-Type', 'image/png'), ('Cache-Control', 'public, max-age=86400')])
+                else:
+                    self.send_data(204, b'', [])
+                return
             if path in ('/v2', '/v2/', '/workbench', '/'):
-                # 批24：新版 React 界面为主入口（员工习惯的 /workbench 即新版）；资源为 /v2/assets 绝对路径，任意路由承载同一份 HTML
-                self.send_data(200, (app_dist / 'index.html').read_bytes(), [('Content-Type', 'text/html; charset=utf-8'), ('Cache-Control', 'no-store')])
+                # 新版 React 界面主入口：补全 CSP、点击劫持防护与 Referrer-Policy
+                csp = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+                       "img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self'; "
+                       "object-src 'none'; base-uri 'self'; frame-ancestors 'none'")
+                self.send_data(200, (app_dist / 'index.html').read_bytes(), [
+                    ('Content-Type', 'text/html; charset=utf-8'),
+                    ('Cache-Control', 'no-store'),
+                    ('Content-Security-Policy', csp),
+                    ('X-Frame-Options', 'DENY'),
+                    ('Referrer-Policy', 'strict-origin-when-cross-origin'),
+                ])
                 return
             if path.startswith('/v2/assets/'):
                 rel = path[len('/v2/assets/'):]
-                if '..' in rel:
+                assets_root = (app_dist / 'assets').resolve()
+                target = (assets_root / rel).resolve()
+                if '..' in rel or not target.is_relative_to(assets_root):
                     self.send_data(400, b'Forbidden', [('Content-Type', 'text/plain; charset=utf-8')])
                     return
-                mime = 'application/javascript' if rel.endswith('.js') else 'text/css'
-                cache = 'max-age=31536000, immutable' if rel.endswith('.js') or rel.endswith('.css') else 'no-cache'
-                target = app_dist / 'assets' / rel
+                ext = target.suffix.lower()
+                mime = {'.js': 'application/javascript', '.mjs': 'application/javascript', '.css': 'text/css',
+                        '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp',
+                        '.woff2': 'font/woff2', '.json': 'application/json'}.get(ext) or mimetypes.guess_type(rel)[0] or 'application/octet-stream'
+                if mime.startswith('text/') or mime in ('application/javascript', 'application/json', 'image/svg+xml'):
+                    content_type = mime + '; charset=utf-8'
+                else:
+                    content_type = mime
+                cache = 'max-age=31536000, immutable' if ext in ('.js', '.css', '.woff2', '.png', '.svg', '.webp') else 'no-cache'
                 try:
                     payload = target.read_bytes()
                 except OSError:
@@ -351,7 +400,7 @@ class Handler(BaseHTTPRequestHandler):
                     # 不能让异常穿透成 nginx 502（那会表现为整页白屏）。
                     self.send_data(404, b'Asset not found', [('Content-Type', 'text/plain; charset=utf-8'), ('Cache-Control', 'no-store')])
                     return
-                self.send_data(200, payload, [('Content-Type', mime + '; charset=utf-8'), ('Cache-Control', cache)])
+                self.send_data(200, payload, [('Content-Type', content_type), ('Cache-Control', cache)])
                 return
             if path in ('/v1', '/workbench.js', '/workbench.css', '/gsap.min.js', '/theme-jinx.css', '/sw.js','/workbench.webmanifest','/workbench-icon-192.png','/workbench-icon-512.png') and self.command in ('GET', 'HEAD'):
                 # 批24：原版整页入口挪到 /v1；其 JS/CSS 资源保持根路径不变（HTML 内引用已带版本号）
@@ -454,6 +503,7 @@ class Handler(BaseHTTPRequestHandler):
                         self.send_json(403, {'message': '账号或密码错误。'})
                 return
             if path == '/api/a11y/selectors' and self.command == 'GET':
+                self._require_collector_or_boss(headers)
                 # 选择器目录：原版靠它定位抖音页面按钮。
                 # 不校验登录态（配置本身不敏感），避免客户端 token 过期导致采集完全不可用。
                 sel_file = HERE.parent / 'runtime' / 'collector-selectors.json'
@@ -463,10 +513,12 @@ class Handler(BaseHTTPRequestHandler):
                                [('Content-Type', 'application/json; charset=utf-8'), ('ETag', '"v1"')])
                 return
             if path == '/api/a11y/failure' and self.command == 'POST':
+                self._require_collector_or_boss(headers)
                 # 采集端失败上报：接收即返回成功，避免客户端因报错弹"采集失败"。
                 self.send_json(200, {'ok': True})
                 return
             if path == '/api/a11y/version' and self.command == 'GET':
+                self._require_collector_or_boss(headers)
                 # 版本检查：App 启动/点采集时请求，带当前 versionCode。
                 # 有新版返回 updateAvailable=true，App 会弹窗并下载 /api/a11y/apk。
                 vdir = HERE.parent / 'runtime' / 'collector-apk'
@@ -501,6 +553,7 @@ class Handler(BaseHTTPRequestHandler):
                 })
                 return
             if path == '/api/a11y/store-add' and self.command == 'POST':
+                self._require_collector_or_boss(headers)
                 # 选品库添加店铺（支持 ； ; 、 空格 换行 混合分隔）
                 try:
                     body = json.loads(body.decode('utf-8')) if body else {}
@@ -536,6 +589,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(200, {'ok': True, 'added': added, 'skipped': skipped})
                 return
             if path == '/api/a11y/store-task' and self.command == 'GET':
+                self._require_collector_or_boss(headers)
                 # 采集端领取下一个店铺任务（原子出队）
                 st = store_queue_db()
                 now = time.time()
@@ -563,6 +617,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(200, {'ok': True, 'hasTask': True, 'id': row[0], 'shopName': row[1]})
                 return
             if path == '/api/a11y/store-result' and self.command == 'POST':
+                self._require_collector_or_boss(headers)
                 # 采集端回传结果
                 try:
                     body = json.loads(body.decode('utf-8')) if body else {}
@@ -588,11 +643,17 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(200, {'ok': True})
                 return
             if path == '/store-queue' and self.command == 'GET':
-                # 店铺队列管理页（选品库用）
-                self.send_data(200, store_queue_page().encode('utf-8'),
-                               [('Content-Type', 'text/html; charset=utf-8')])
+                # 店铺队列管理页：强制老板或采集令牌鉴权，并附加 CSP 防 XSS
+                self._require_collector_or_boss(headers)
+                self.send_data(200, store_queue_page().encode('utf-8'), [
+                    ('Content-Type', 'text/html; charset=utf-8'),
+                    ('Cache-Control', 'no-store'),
+                    ('Content-Security-Policy', "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'"),
+                    ('X-Frame-Options', 'DENY'),
+                ])
                 return
             if path == '/api/a11y/apk' and self.command == 'GET':
+                self._require_collector_or_boss(headers)
                 # 新版本安装包下载（App 自更新用）
                 apk = HERE.parent / 'runtime' / 'collector-apk' / 'app.apk'
                 if not apk.exists():
@@ -606,15 +667,12 @@ class Handler(BaseHTTPRequestHandler):
                 # 原版采集上报：states 格式，直接复用 ingest 解析入库。
                 # 鉴权放宽：带采集令牌，或带任意 Authorization（采集端登录 token 可能过期），
                 # 或来源是本机，都放行。避免 token 过期导致采集数据全部丢弃。
-                expected = (HERE.parent / 'runtime' / 'collector-token').read_text().strip()
-                supplied = self.headers.get('X-Collector-Token', '')
-                auth = self.headers.get('Authorization', '')
-                remote_ip = self.client_address[0] if self.client_address else ''
-                ok = (hmac.compare_digest(supplied, expected)
-                      or bool(auth.strip())
-                      or remote_ip in ('127.0.0.1', '::1'))
-                if not ok:
-                    raise Denied('采集令牌无效。', 403)
+                # 严格鉴权：仅允许有效 X-Collector-Token，或已通过网关校验的真实登录会话
+                if not self._valid_collector_token():
+                    try:
+                        self.server.policy.actor(headers)
+                    except Denied:
+                        raise Denied('采集令牌无效或登录已失效。', 403)
                 try:
                     payload = json.loads(body or b'{}')
                 except Exception:
@@ -719,13 +777,18 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(200, result)
                 return
             if path.startswith('/api/v1/ops/'):
-                with LOCK:
-                    user, supervisor = self.server.policy.actor(headers)
+                # 先在锁外完成上游会话校验；SQLite WAL 读请求不持全局互斥锁，仅写请求串行加锁
+                user, supervisor = self.server.policy.actor(headers)
+                if self.command in ('GET', 'HEAD'):
                     value = self.server.operations.route(user, supervisor, self.command, path, body,
                         self.headers.get('Idempotency-Key', ''), urlsplit(self.path).query)
+                else:
+                    with LOCK:
+                        value = self.server.operations.route(user, supervisor, self.command, path, body,
+                            self.headers.get('Idempotency-Key', ''), urlsplit(self.path).query)
                 self.send_json(200, value)
                 return
-            if self.command in ('GET','HEAD') and path.startswith('/api/') and path not in ('/api/v1/info','/api/v1/docs.json'):
+            if self.command in ('GET','HEAD') and path.startswith('/api/') and path != '/api/v1/info':
                 user, supervisor = self.server.policy.actor(headers)
                 if not supervisor and path != '/api/v1/user':
                     owned=re.fullmatch(r'/api/v1/tasks/(\d+)(?:/attachments(?:/\d+)?)?',path)

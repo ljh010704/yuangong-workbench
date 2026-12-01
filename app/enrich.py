@@ -3,6 +3,7 @@
 原理：v.douyin.com 短链 302 跳转到 haohuo.jinritemai.com，跳转地址的 goods_detail
 参数里已含商品数据，无需登录、无需渲染页面。
 """
+import ipaddress
 import json
 import random
 import socket
@@ -17,6 +18,27 @@ UA = ('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.
 
 
 DNS_SERVERS = ('223.5.5.5', '119.29.29.29')
+ALLOWED_DOMAIN_SUFFIXES = ('douyin.com', 'iesdouyin.com', 'jinritemai.com', 'snssdk.com')
+
+
+def _is_allowed_url(url):
+    try:
+        parsed = urlsplit(str(url or '').strip())
+    except ValueError:
+        return False
+    if parsed.scheme not in ('http', 'https'):
+        return False
+    host = (parsed.hostname or '').lower().rstrip('.')
+    if not host or any(ch.isspace() for ch in host):
+        return False
+    return any(host == d or host.endswith('.' + d) for d in ALLOWED_DOMAIN_SUFFIXES)
+
+
+def _is_global_ip(ip):
+    try:
+        return ipaddress.ip_address(ip).is_global
+    except ValueError:
+        return False
 
 
 def _dns_query(host, server, timeout=3):
@@ -74,12 +96,12 @@ def _location_via_dns(url, timeout):
         ip = _dns_query(host, server, timeout=min(timeout, 3))
         if ip:
             break
-    if not ip:
+    if not ip or not _is_global_ip(ip):
         return ''
     try:
         out = subprocess.run(
             ['curl', '-s', '-o', '/dev/null', '-w', '%{redirect_url}', '--max-time', str(int(timeout)),
-             '--resolve', f'{host}:443:{ip}', url],
+             '--resolve', f'{host}:443:{ip}', '--', url],
             capture_output=True, text=True, timeout=timeout + 3).stdout.strip()
         return out
     except Exception:
@@ -106,6 +128,8 @@ def _location(url, timeout):
 
 def parse(url, timeout=6):
     """返回 {title, price_cents, price_max_cents, sales, image} 或空字典。"""
+    if not _is_allowed_url(url):
+        return {}
     try:
         landing = _location(url, timeout)
     except Exception:

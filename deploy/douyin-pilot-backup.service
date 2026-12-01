@@ -4,7 +4,7 @@ Description=Nightly consistent backup of the Douyin operations pilot
 [Service]
 Type=oneshot
 WorkingDirectory=/opt/workbench
-ExecStart=/usr/bin/python3 "/opt/workbench/deploy/backup_daily.py"
+ExecStart=/usr/bin/python3 "/opt/workbench/backup_pilot.py"
 UMask=0077
 NoNewPrivileges=true
 PrivateTmp=true
