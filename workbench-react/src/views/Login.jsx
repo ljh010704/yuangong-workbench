@@ -1,0 +1,186 @@
+import { useState } from 'react'
+import { api, saveToken, remembered, REMEMBER_DURATION } from '../lib/api.js'
+import ModalShell, { ModalHead } from '../components/ui/ModalShell.jsx'
+
+export default function Login({ onLogin, rememberState }) {
+  const rememberedLogin = remembered()
+  const [username, setUsername] = useState(rememberedLogin?.username || '')
+  const [password, setPassword] = useState('')
+  const [remember, setRemember] = useState(false)
+  const [error, setError] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [dialog, setDialog] = useState(null) // 'register' | 'forgot'
+
+  const submit = async e => {
+    e.preventDefault()
+    if (busy) return
+    setBusy(true); setError(null)
+    try {
+      const r = await api('/login', 'POST', { username: username, password: password })
+      saveToken(r.token, remember ? Date.now() + REMEMBER_DURATION : 0)
+      if (remember && r.username) {
+        try { localStorage.setItem('ops_login_username', username) } catch (err) {}
+      }
+      onLogin(r, remember)
+    } catch (err) {
+      setError(err.message || '登录失败')
+      if (err.captcha) setError(err.message + '（需要验证码，请刷新页面重试）')
+    } finally { setBusy(false) }
+  }
+
+  return (
+    <div id="login-view" className="min-h-dvh grid lg:grid-cols-2 max-w-[1300px] mx-auto lg:p-[70px] px-10 py-16 lg:gap-[90px] items-center">
+      <section className="login-card max-w-[420px] w-full mx-auto lg:mx-0">
+        <div className="brand-mark w-[41px] h-[41px] rounded-xl grid place-items-center bg-gradient-to-br from-[#f7a828] to-[#b45309] text-white text-2xl font-extrabold shadow-[0_4px_14px_rgba(180,83,9,.4)] mb-8">叁</div>
+        <span className="eyebrow">内部工作台</span>
+        <p className="login-headline text-[40px] leading-[1.45] mt-4 font-extrabold tracking-tight text-ink">
+          把今天的事，<br /><span className="text-accent-ink">一件件做好。</span>
+        </p>
+        <p className="text-muted mt-6 leading-relaxed">三家店，一个清楚的工作节奏。<br />员工专注执行，老板及时决策。</p>
+        <form onSubmit={submit} className="mt-6">
+          <label className="block text-[13px] font-semibold text-ink-2 mb-1">用户名
+            <input value={username} onChange={e => setUsername(e.target.value)} autoComplete="username" required
+              className="w-full border border-line-strong rounded-[10px] px-3 py-3 mt-2 text-base bg-white focus:border-accent focus:outline-2 focus:outline-accent/45" />
+          </label>
+          <label className="block text-[13px] font-semibold text-ink-2 mb-1 mt-4">密码
+            <input type="password" value={password} onChange={e => setPassword(e.target.value)} autoComplete="current-password" required
+              className="w-full border border-line-strong rounded-[10px] px-3 py-3 mt-2 text-base bg-white focus:border-accent focus:outline-2 focus:outline-accent/45" />
+          </label>
+          <label className="flex items-center gap-2 text-[13px] text-ink-2 mt-4">
+            <input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} className="w-5 h-5" />
+            在个人设备保持登录（最长约3天）
+          </label>
+          {error && <p role="alert" className="text-danger text-[13px] mt-3">{error}</p>}
+          <button type="submit" disabled={busy} className="btn-primary w-full mt-5">
+            {busy ? '登录中…' : '登录'}
+          </button>
+        </form>
+        <div className="account-entry flex gap-4 items-center mt-5">
+          <button type="button" onClick={() => setDialog('register')} className="text-accent-ink text-[13px] bg-transparent border-0">注册／开通账号</button>
+          <button type="button" onClick={() => setDialog('forgot')} className="text-accent-ink text-[13px] bg-transparent border-0">忘记密码？</button>
+        </div>
+        <small className="text-muted text-xs block mt-4">内部使用，注册后需老板确认并分配店铺</small>
+      </section>
+      <aside className="login-aside hidden lg:flex flex-col justify-center rounded-[22px] border border-[#f3d9ae] px-12 py-20 min-h-[600px] shadow-soft"
+        style={{ background: 'radial-gradient(circle at 80% 10%, #fde3bd 0%, transparent 50%), linear-gradient(150deg,#fdf1e0,#faf3e6 55%,#fdeedd)' }}>
+        <span className="text-accent-deep tracking-[1.5px] text-[15px] font-bold">当前试点店铺</span>
+        <div className="mt-8 space-y-6">
+          {['A|赖胖子零食铺', 'B|万客来零食精选小铺', 'C|三七食品创意屋'].map(x => {
+            const [mark, name] = x.split('|')
+            return (
+              <div key={mark} className="flex items-center gap-3 text-[16px] font-bold text-ink-2">
+                <i className="shop-mark w-[26px] h-[26px] rounded-lg grid place-items-center not-italic text-[13px] font-extrabold text-white bg-gradient-to-br from-[#c2610a] to-[#92400e] shadow-[0_2px_6px_rgba(146,64,14,.3)]">{mark}</i>
+                {name}
+              </div>
+            )
+          })}
+        </div>
+      </aside>
+      {dialog === 'register' && <RegisterModal onClose={() => setDialog(null)} />}
+      {dialog === 'forgot' && <ForgotModal onClose={() => setDialog(null)} />}
+    </div>
+  )
+}
+
+const inputCls = 'w-full border border-line-strong rounded-[10px] px-3 py-2.5 mt-1 text-sm bg-white focus:border-accent focus:outline-2 focus:outline-accent/45'
+
+function RegisterModal({ onClose }) {
+  const [name, setName] = useState('')
+  const [username, setUsername] = useState('')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [password2, setPassword2] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState(null)
+  const [done, setDone] = useState(null)
+  const canSubmit = !busy && name.trim() && username.trim() && email.trim() && password
+  const send = async e => {
+    e.preventDefault()
+    if (!canSubmit) return
+    if (password !== password2) { setError('两次输入的密码不一致'); return }
+    setBusy(true); setError(null)
+    try {
+      const r = await api('/accounts/public/register', 'POST', { name: name.trim(), username: username.trim(), email: email.trim(), password })
+      setDone(r.message || '注册申请已提交')
+    } catch (err) { setError(err.message || '提交失败') }
+    finally { setBusy(false) }
+  }
+  if (done) {
+    return (
+      <ModalShell onClose={onClose} width={440} label="员工注册">
+        <ModalHead eyebrow="员工注册" title="申请已提交" onClose={onClose} />
+        <p className="text-ink-2 text-[14px] mt-4">{done}</p>
+        <p className="source-note mt-2">请联系老板确认；老板确认并分配店铺后才能处理任务。邮箱需登录后验证，才能用于找回密码。</p>
+        <div className="flex justify-end mt-5"><button className="btn-primary text-sm" onClick={onClose}>知道了</button></div>
+      </ModalShell>
+    )
+  }
+  return (
+    <ModalShell onClose={onClose} width={440} label="员工注册">
+      <ModalHead eyebrow="员工注册" title="员工自行注册" onClose={onClose} />
+      <form onSubmit={send} className="mt-3">
+        <label className="block text-[13px] font-semibold text-ink-2 mt-3">员工称呼
+          <input value={name} onChange={e => setName(e.target.value)} className={inputCls} required />
+        </label>
+        <label className="block text-[13px] font-semibold text-ink-2 mt-3">登录用户名（3～64位字母、数字、下划线或短横线）
+          <input value={username} onChange={e => setUsername(e.target.value)} className={inputCls} autoComplete="username" required />
+        </label>
+        <label className="block text-[13px] font-semibold text-ink-2 mt-3">邮箱
+          <input type="email" value={email} onChange={e => setEmail(e.target.value)} className={inputCls} required />
+        </label>
+        <label className="block text-[13px] font-semibold text-ink-2 mt-3">密码
+          <input type="password" value={password} onChange={e => setPassword(e.target.value)} className={inputCls} autoComplete="new-password" required />
+        </label>
+        <label className="block text-[13px] font-semibold text-ink-2 mt-3">确认密码
+          <input type="password" value={password2} onChange={e => setPassword2(e.target.value)} className={inputCls} autoComplete="new-password" required />
+        </label>
+        <p className="source-note mt-3">提交后请联系老板确认；老板确认并分配店铺后才能处理任务。邮箱需在登录后验证，才能用于找回密码。</p>
+        {error && <p role="alert" className="text-danger text-[13px] mt-2">{error}</p>}
+        <div className="flex justify-end mt-4">
+          <button type="submit" disabled={!canSubmit} className="btn-primary text-sm">{busy ? '提交中…' : '提交注册申请'}</button>
+        </div>
+      </form>
+    </ModalShell>
+  )
+}
+
+function ForgotModal({ onClose }) {
+  const [email, setEmail] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState(null)
+  const [done, setDone] = useState(null)
+  const send = async e => {
+    e.preventDefault()
+    if (busy || !email.trim()) return
+    setBusy(true); setError(null)
+    try {
+      const r = await api('/accounts/public/forgot', 'POST', { email: email.trim() })
+      setDone(r.message || '如果该邮箱已绑定账号，重置邮件已发送。')
+    } catch (err) { setError(err.message || '发送失败') }
+    finally { setBusy(false) }
+  }
+  if (done) {
+    return (
+      <ModalShell onClose={onClose} width={440} label="忘记密码">
+        <ModalHead eyebrow="忘记密码" title="请求已提交" onClose={onClose} />
+        <p className="text-ink-2 text-[14px] mt-4">{done}</p>
+        <div className="flex justify-end mt-5"><button className="btn-primary text-sm" onClick={onClose}>知道了</button></div>
+      </ModalShell>
+    )
+  }
+  return (
+    <ModalShell onClose={onClose} width={440} label="忘记密码">
+      <ModalHead eyebrow="忘记密码" title="邮箱找回" onClose={onClose} />
+      <form onSubmit={send} className="mt-3">
+        <label className="block text-[13px] font-semibold text-ink-2 mt-3">已验证绑定的找回邮箱
+          <input type="email" value={email} onChange={e => setEmail(e.target.value)} className={inputCls} required />
+        </label>
+        <p className="source-note mt-3">已开通邮件服务并验证邮箱的账号可自助找回。未绑定的员工请联系老板，通过「重置员工密码」恢复。</p>
+        {error && <p role="alert" className="text-danger text-[13px] mt-2">{error}</p>}
+        <div className="flex justify-end mt-4">
+          <button type="submit" disabled={busy || !email.trim()} className="btn-primary text-sm">{busy ? '发送中…' : '发送密码重置邮件'}</button>
+        </div>
+      </form>
+    </ModalShell>
+  )
+}

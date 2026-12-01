@@ -1,0 +1,561 @@
+/* ══════════ THEME: soft-amber（柔和暖橙 · Soft UI Evolution）══════════ */
+/* 依据 ui-ux-pro-max skill：Soft UI Evolution 风格 —— 柔和多层阴影、大圆角、
+   对比度 4.5:1+、200-300ms 动效、无障碍优先；主色琥珀橙 #D97706。
+   替代原「祖安朋克」霓虹深色，面向日常运营工具的亲和质感。 */
+
+:root{
+  --ink:#2b2622;
+  --ink-2:#57534e;
+  --muted:#726c64;
+  --line:#eae5dd;
+  --line-strong:#d9d2c6;
+  --bg:#faf8f4;
+  --surface:#ffffff;
+  --surface-2:#f6f3ee;
+  --accent:#d97706;
+  --accent-ink:#b45309;
+  --accent-bg:#fdf1e0;
+  --accent-deep:#92400e;
+  --accent-mid:#c2610a;
+  --success:#15803d;
+  --success-bg:#e8f6ee;
+  --warning:#b45309;
+  --warning-bg:#fdf3e2;
+  --danger:#d92d20;
+  --danger-bg:#feeceb;
+  --r-sm:10px;
+  --r-md:14px;
+  --r-lg:20px;
+  --neon-cyan:#0d9488;   /* 兼容旧变量名：现用作链接/强调青绿 */
+  --neon-pink:#d97706;   /* 兼容旧变量名：现用作主琥珀 */
+  --acid:#f59e0b;        /* 兼容旧变量名 */
+  --focus-color:#d97706;
+  --shadow-soft:0 1px 2px rgba(93,64,28,.05),0 8px 24px rgba(93,64,28,.07);
+  --shadow-hover:0 2px 4px rgba(93,64,28,.06),0 14px 34px rgba(93,64,28,.12);
+}
+
+/* ── 底子：暖白 + 极淡琥珀光晕（克制，无噪点无扫描线） ── */
+body{
+  background:
+    radial-gradient(1100px 600px at 85% -10%, #fdf3e2 0%, transparent 55%),
+    radial-gradient(900px 520px at -8% 30%, #fdf6ec 0%, transparent 50%),
+    var(--bg);
+}
+body::before,body::after{content:none}  /* 移除原噪点/扫描线层 */
+
+/* ── 侧栏：暖白纸面 ── */
+.sidebar{background:#fbf9f5;border-right:1px solid var(--line)}
+.sidebar b{font-weight:800;letter-spacing:.2px;color:var(--ink)}
+.sidebar .brand small{color:var(--muted);letter-spacing:1.5px}
+.brand-mark{
+  background:linear-gradient(150deg,#f7a828,#d97706);
+  border:0;border-radius:12px;color:#fff;
+  box-shadow:0 4px 14px rgba(217,119,6,.35);
+  transform:none;
+}
+.sidebar nav button{
+  color:var(--ink-2);border-radius:10px;font-weight:600;
+  transition:background-color .2s ease,color .2s ease;
+}
+.sidebar nav button:hover{background:#f3ede3;color:var(--ink)}
+.sidebar nav button.active{
+  background:var(--accent-bg);color:var(--accent-ink);
+  box-shadow:inset 3px 0 0 var(--accent);
+}
+.side-bottom{border-top:1px solid var(--line)}
+
+/* ── 标题：清晰层级，无故障效果 ── */
+.topbar h1{
+  font-weight:800;font-size:28px;letter-spacing:-.4px;line-height:1.25;
+  color:var(--ink);
+}
+@media (max-width:650px){.topbar h1{font-size:23px}}
+.topbar h1:hover{animation:none;text-shadow:none}
+h2{font-weight:800;letter-spacing:-.2px;font-size:20px}
+h2::before{content:'▍';color:var(--accent);margin-right:6px}
+h3{font-weight:700}
+.eyebrow{color:var(--accent-ink);letter-spacing:2px}
+
+/* ── 卡片：白底大圆角 + 双层柔影 ── */
+.card,.panel{
+  background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);
+  position:relative;overflow:visible;
+  box-shadow:var(--shadow-soft);
+  clip-path:none;
+}
+.card::before,.panel::before{content:none}
+.card::after,.panel::after{content:none}
+.card:hover{border-color:var(--line-strong);box-shadow:var(--shadow-hover)}
+
+/* ── 关键数字：琥珀主色 ── */
+.stat strong{
+  font-weight:800;font-size:34px;letter-spacing:-1px;color:var(--accent-ink);
+  font-variant-numeric:tabular-nums;
+}
+
+/* ── 主按钮：琥珀渐变圆润 ── */
+button{
+  background:var(--surface);border:1px solid var(--line-strong);color:var(--ink);
+  border-radius:12px;font-weight:650;
+  box-shadow:0 1px 2px rgba(93,64,28,.05);
+}
+button:hover{background:#fdfbf7;border-color:#c9a97a;box-shadow:0 2px 6px rgba(93,64,28,.08)}
+button.primary{
+  background:linear-gradient(135deg,#f59e0b,#d97706);
+  border:0;color:#fff;font-weight:750;
+  clip-path:none;padding-right:16px;
+  box-shadow:0 4px 14px rgba(217,119,6,.35);
+}
+button.primary:hover{background:linear-gradient(135deg,#f7a828,#e07f0a);box-shadow:0 6px 18px rgba(217,119,6,.4)}
+button:active:not(:disabled){transform:scale(.98)}
+button:focus-visible{outline:3px solid rgba(217,119,6,.5);outline-offset:2px}
+
+/* ── 紧急 / 求助：柔和警示，无锯齿条纹 ── */
+.request.urgent{background:linear-gradient(135deg,#fff7ed,#fff);border-color:#f3c48f}
+.request.urgent::before{content:none}
+.request.urgent .kind{color:var(--danger)}
+.request.urgent{animation:none}
+
+/* ── 徽章：柔和圆角 ── */
+.badge{
+  background:var(--accent-bg);color:var(--accent-ink);border:1px solid #f3d9ae;border-radius:999px;
+  font-weight:700;transform:none;box-shadow:none;
+}
+.badge.green{background:var(--success-bg);border-color:#bfe3d0;color:var(--success)}
+.badge.red{background:var(--danger-bg);border-color:#f5c2bd;color:#b42318}
+.badge.orange{background:var(--warning-bg);border-color:#f0d9a8;color:var(--warning)}
+
+/* ── 状态条 ── */
+.environment{background:var(--surface-2);border:1px solid var(--line);border-radius:12px;color:var(--ink-2)}
+.env-chip{background:#fff;border:1px solid var(--line-strong);color:var(--ink-2);border-radius:999px;transform:none;box-shadow:none}
+.env-chip.ok{background:var(--success-bg);border-color:#bfe3d0;color:var(--success);transform:none}
+.env-chip.warn{background:var(--danger-bg);border-color:#f5c2bd;color:#b42318}
+.env-detail{color:var(--muted);border-color:var(--line)}
+.env-more{color:var(--accent-ink)}
+
+/* ── 表单 / 浮层 ── */
+input,textarea,select{background:#fff;border:1px solid var(--line-strong);color:var(--ink);border-radius:10px}
+input:focus,textarea:focus,select:focus{outline:2px solid rgba(217,119,6,.45);outline-offset:1px;border-color:var(--accent)}
+dialog{
+  background:var(--surface);border:1px solid var(--line);border-radius:22px;
+  box-shadow:0 30px 80px rgba(93,64,28,.22),0 2px 8px rgba(93,64,28,.08);
+}
+dialog::backdrop{background:rgba(41,36,34,.35);backdrop-filter:blur(4px)}
+.queue-item{background:var(--surface-2);border:1px solid var(--line);border-radius:12px;color:var(--ink-2)}
+.message{border-color:var(--line)}
+.empty{background:var(--surface-2);border:1px dashed var(--line-strong);color:var(--muted);border-radius:16px}
+.note{background:var(--accent-bg);border:1px solid #f3d9ae;border-radius:12px;color:var(--accent-deep);border-left:3px solid var(--accent)}
+.cost-box{background:var(--surface-2);border-color:var(--line)}
+.daily-current{background:var(--accent-bg);border-color:#f3d9ae;border-left:3px solid var(--accent)}
+.daily-later{background:var(--surface-2);color:var(--muted)}
+.daily-item{border-color:var(--line);border-radius:12px}
+#notice-count{background:var(--accent);color:#fff}
+.tabs button.active{background:var(--accent-bg);border-color:#f3d9ae;color:var(--accent-ink)}
+#mobile-navigation{background:rgba(251,249,245,.96);border-top:1px solid var(--line)}
+#mobile-navigation button.active{color:var(--accent-ink);background:var(--accent-bg)}
+#toast{background:#2e2925;border:1px solid #3d3733;box-shadow:0 14px 44px rgba(0,0,0,.28)}
+footer{color:var(--muted)}
+.source-note,.muted,small{color:var(--muted)}
+.timeline-entry{border-color:var(--line-strong)}
+.leave-calendar>div{border-color:var(--line)}
+.leave-calendar small{color:var(--accent-ink)}
+.request:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:3px solid var(--focus-color);outline-offset:2px}
+
+/* ── 当前任务卡（员工视角）：浅橙渐变 ── */
+.focus{
+  background:linear-gradient(135deg,#fff7ec,#fdf1e0 60%,#fdecd4);
+  border:1px solid #f3d9ae;border-radius:var(--r-lg);color:var(--ink);
+  box-shadow:var(--shadow-soft);position:relative;overflow:hidden;
+}
+.focus::before{content:none}
+.focus::after{content:none}
+.focus .eyebrow{color:var(--accent-deep);text-shadow:none}
+.focus h2{color:var(--ink)}
+.focus .badge{background:#fff;border-color:#f3d9ae;color:var(--accent-deep)}
+.focus button{background:#fff;border-color:#e8d5b5;color:var(--ink)}
+.focus button.primary{background:linear-gradient(135deg,#f59e0b,#d97706);color:#fff;border:0}
+
+/* ── 登录页 ── */
+.login-card .login-headline{font-weight:800;letter-spacing:-.8px;text-shadow:none}
+.login-card .brand-mark{transform:none}
+.login-card label{color:var(--ink-2)}
+.login-card small{color:var(--muted)}
+.login-aside{
+  background:
+    radial-gradient(circle at 80% 10%, #fde3bd 0%, transparent 50%),
+    linear-gradient(150deg,#fdf1e0,#faf3e6 55%,#fdeedd);
+  border:1px solid #f3d9ae;border-radius:22px;position:relative;overflow:hidden;
+  box-shadow:var(--shadow-soft);
+}
+.login-aside::before{content:none}
+.login-aside span{color:var(--accent-deep);letter-spacing:1.5px;font-size:15px;font-weight:700}
+.login-aside p{color:var(--ink-2);line-height:2}
+.account-entry .text-button{color:var(--accent-ink)}
+
+/* ── 侧栏底部：柔和圆形徽章（替代霓虹六边形） ── */
+.side-bottom{position:relative;padding-top:44px}
+.side-bottom::before{
+  content:'叁';position:absolute;left:2px;top:6px;width:34px;height:34px;
+  display:grid;place-items:center;font-size:14px;font-weight:800;color:#fff;
+  background:linear-gradient(150deg,#f7a828,#d97706);
+  border-radius:50%;
+  box-shadow:0 3px 10px rgba(217,119,6,.3);
+  animation:none;
+}
+.side-bottom::after{content:none}
+
+/* ── 动效：200-300ms 微交互，无闪烁无故障 ── */
+@media (prefers-reduced-motion:no-preference){
+  .card{transition:transform .22s cubic-bezier(.2,.6,.2,1),box-shadow .22s cubic-bezier(.2,.6,.2,1),border-color .22s ease}
+  @media (hover:hover){.card:hover{transform:translateY(-2px)}}
+  button{transition:background-color .2s ease,border-color .2s ease,box-shadow .2s ease,transform .15s ease}
+}
+
+/* ── 决策摘要 / 业务 KPI ── */
+.decision-summary,.biz-kpi{margin-bottom:8px}
+.stat{cursor:default}
+.decision-kpi{cursor:default}
+.decision-kpi[role=button]{cursor:pointer}
+@media (hover:hover){.decision-kpi[role=button]:hover{transform:translateY(-2px);border-color:#f3d9ae;box-shadow:var(--shadow-hover)}}
+.decision-kpi .kpi-go{color:var(--accent-ink);font-size:12px;font-weight:700}
+.stat.kpi-danger{border-color:#f5c2bd;background:linear-gradient(150deg,#fff5f4,#fff 65%)}
+.stat.kpi-danger strong{color:#b42318;text-shadow:none}
+.stat.kpi-danger small{color:#b42318}
+
+/* ── 逐店状态紧凑表格 ── */
+.shop-table{width:100%;border-collapse:collapse;font-size:13px}
+.shop-table th{text-align:left;padding:9px 12px;color:var(--muted);font-size:12px;font-weight:700;border-bottom:1px solid var(--line-strong);white-space:nowrap}
+.shop-table td{padding:12px;border-bottom:1px solid var(--line);vertical-align:middle;line-height:1.5}
+.shop-table tr:last-child td{border-bottom:0}
+.shop-table b{white-space:nowrap}
+.shop-table .cell-muted{color:var(--muted);font-size:12px}
+.shop-table .cell-actions{white-space:nowrap;text-align:right}
+.shop-table .cell-actions button{min-height:34px;padding:4px 10px;font-size:12px;border-radius:9px}
+.shop-table tr.shop-row-alert td{background:#fff8f4}
+.shop-table tr.shop-row-alert td:first-child{box-shadow:inset 3px 0 0 var(--accent);border-radius:2px}
+@media(max-width:760px){.shop-table th:nth-child(2),.shop-table td:nth-child(2),.shop-table th:nth-child(5),.shop-table td:nth-child(5){display:none}.shop-table .cell-actions button{padding:8px 10px;min-height:44px}}
+
+/* ── 逾期案件：柔和警示 ── */
+.message.case-overdue{
+  border-left:3px solid var(--danger);background:linear-gradient(90deg,#fff5f4,#fff 60%);
+  border-radius:0 14px 14px 0;padding-left:14px;margin-left:-3px;
+}
+.message.case-overdue h3{color:#912018}
+
+/* ── 消息聚合 ── */
+.notice-group{position:relative}
+.notice-group.has-repeat{background:var(--surface-2);border-left:3px solid var(--line-strong);padding-left:14px;border-radius:0 14px 14px 0;margin-left:-3px}
+.repeat-pill{
+  display:inline-block;margin-left:8px;padding:1px 8px;border-radius:999px;
+  background:var(--accent-bg);color:var(--accent-ink);font-size:11px;font-weight:800;
+  border:1px solid #f3d9ae;vertical-align:middle;
+}
+.notice-detail{margin-top:8px}
+.notice-detail summary{cursor:pointer;color:var(--accent-ink);font-size:12px;min-height:32px;display:flex;align-items:center}
+.notice-line{display:block;padding:4px 0 4px 12px;border-left:1px solid var(--line-strong);margin:2px 0;font-size:12px;color:var(--ink-2)}
+
+/* ── 更多经营操作折叠面板 ── */
+.more-panel{
+  border:1px solid var(--line);border-radius:var(--r-lg);background:var(--surface);margin-top:20px;
+  box-shadow:var(--shadow-soft);
+  clip-path:none;
+}
+.more-panel summary{
+  cursor:pointer;padding:14px 18px;font-weight:700;color:var(--ink-2);
+  min-height:44px;display:flex;align-items:center;list-style:none;border-radius:var(--r-lg);
+}
+.more-panel summary::-webkit-details-marker{display:none}
+.more-panel summary::before{content:'▸';color:var(--accent);margin-right:8px}
+.more-panel[open] summary::before{content:'▾'}
+.more-panel summary:hover{color:var(--ink);background:var(--surface-2)}
+.more-panel .more-menu{padding:4px 18px 16px}
+.more-panel .more-menu button{width:100%;text-align:left;min-height:44px;margin-top:8px}
+
+/* ── 未读徽章分档 ── */
+#notice-count[data-level=high]{background:var(--danger);color:#fff;box-shadow:0 2px 8px rgba(217,45,32,.35)}
+#notice-count[data-level=none]{background:var(--surface-2);color:var(--muted)}
+
+/* ── 网格间距：Bento 式呼吸感 ── */
+.grid{gap:18px}
+.card,.panel{padding:22px}
+
+/* ══════════ /THEME soft-amber ══════════ */
+
+/* 保持易用性补充：禁闪烁动画、加大点击区、reduced-motion */
+#content,.topbar h1:hover,button.primary,.side-bottom::before{animation:none}
+.focus .instructions{font-size:15px;line-height:1.75}
+.daily-item summary{min-height:44px;display:flex;align-items:center;line-height:1.5}
+@media(max-width:650px){.focus .actions{display:grid;grid-template-columns:1fr 1fr}.focus .actions .primary{grid-column:1/-1}.focus .actions button,.section-head .primary,#mobile-navigation button{min-height:48px}.section-head{flex-wrap:wrap}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.001ms!important;transition-duration:.001ms!important;scroll-behavior:auto!important}}
+
+/* ── 侧栏文字：浅色侧栏用暖黑文字（覆盖基础层的白色） ── */
+.sidebar{color:var(--ink)}
+.sidebar nav button{color:var(--ink-2)}
+.side-bottom .text-button{color:var(--ink-2)}
+.side-bottom{color:var(--ink)}
+.side-bottom small{color:var(--muted)}
+
+/* ── 手机端：侧栏变为顶栏时隐藏装饰圆标，恢复紧凑布局 ── */
+@media(max-width:650px){
+  .side-bottom{padding-top:0}
+  .side-bottom::before{display:none}
+}
+
+/* ══════════ critique 修复批1：对比度硬伤 ══════════ */
+/* Detector 实测：focus 卡文字 1.06~1.19:1、footer 2.82:1、主按钮白字 2.15~2.6:1、
+   brand-mark 2.2:1、notice-count 3.19:1、.message p 3.98:1。逐项修到达标。 */
+
+/* focus 卡（员工当前任务）：浅橙底上的折叠摘要与操作说明改暖黑（原浅紫 1.06:1 不可读） */
+.focus summary{color:var(--ink-2)}
+.focus .instructions{color:var(--ink-2)}
+
+/* 主按钮：白字全程 ≥4.5:1（#b45309=5.02:1 → #92400e≈6.6:1，复查实测修正） */
+button.primary{
+  background:linear-gradient(135deg,#b45309,#92400e);
+  box-shadow:0 4px 14px rgba(194,97,10,.4);
+}
+button.primary:hover{background:linear-gradient(135deg,#c2610a,#92400e);box-shadow:0 6px 18px rgba(146,64,14,.45)}
+.focus button.primary{background:linear-gradient(135deg,#b45309,#92400e)}
+
+/* 品牌圆标：24px粗体大字线3:1，浅端 #c2610a=4.19:1 达标 */
+.brand-mark{background:linear-gradient(150deg,#c2610a,#92400e);box-shadow:0 4px 14px rgba(146,64,14,.4)}
+.side-bottom::before{background:linear-gradient(150deg,#c2610a,#92400e)}
+
+/* 未读徽章：琥珀深底白字（原 accent 底白字 3.19:1，12px 小字需 4.5:1） */
+#notice-count{background:var(--accent-ink);color:#fff}
+#notice-count[data-level=high]{background:var(--danger);color:#fff}
+#notice-count[data-level=none]{background:var(--surface-2);color:var(--muted)}
+
+/* 消息正文：#748096 3.98:1 → 暖次黑（约 7:1） */
+.message p{color:var(--ink-2)}
+.queue-item small{color:var(--ink-2)}
+
+/* footer 免责：12px 小字必须 ≥4.5:1 */
+footer{color:var(--ink-2)}
+
+/* 登录页 aside 文字同步加深 */
+.login-aside span{color:var(--accent-deep)}
+
+/* 手机底部导航：实际 4 项（原 grid-template-columns:repeat(6,...) 与布局不符） */
+@media(max-width:760px){#mobile-navigation{grid-template-columns:repeat(4,minmax(0,1fr))}}
+
+/* toast popover：进入 top layer 与 dialog 同层，弹窗内也能看到提示 */
+#toast[popover]{display:none;padding:12px 20px}
+#toast[popover]:popover-open{display:flex}
+
+/* ══════════ critique 修复批2-5：新组件样式 ══════════ */
+
+/* KPI 跳转后的高亮引导 */
+.flash-target{animation:flashRing 1.6s ease-out 1}
+@keyframes flashRing{0%{box-shadow:0 0 0 4px rgba(217,119,6,.5)}100%{box-shadow:0 0 0 4px rgba(217,119,6,0)}}
+
+/* 待办卡片快捷操作行 */
+.card-quick-actions{display:flex;align-items:center;gap:4px;margin-top:10px;flex-wrap:wrap}
+.card-quick-actions button{min-height:38px;font-size:12.5px;padding:4px 12px}
+.card-quick-actions .quick-sep{color:var(--line-strong)}
+.card-quick-actions .quick-hint{font-size:11.5px;color:var(--muted)}
+
+/* 案件弹窗「其他操作」折叠面板（复用 more-panel） */
+.case-ops{margin:14px 0}
+.case-ops summary{min-height:40px}
+
+/* 移动端标题区压缩：eyebrow+标题+状态芯片收紧，给内容让出半屏 */
+@media(max-width:650px){
+  .topbar{margin-bottom:8px}
+  .topbar h1{font-size:20px;margin:2px 0}
+  .topbar .eyebrow{font-size:11px}
+  .environment{margin-bottom:10px;padding:6px 10px}
+  .section-head{margin-top:16px}
+  .card,.panel{padding:16px}
+}
+
+/* ══════════ critique 修复批6 ══════════ */
+/* 快捷验收按钮：44px 触达 + 12px 间距（防拇指误触，复查意见） */
+.card-quick-actions{gap:10px;margin-top:12px}
+.card-quick-actions button{min-height:44px;padding:8px 14px}
+
+/* ══════════ critique 修复批8：员工视角 ══════════ */
+/* badge.red 文字加深：#d92d20 on #fdebf0 = 4.21:1 不达 4.5 → #b42318 ≈ 6:1（B 实测） */
+.badge.red{color:#b42318}
+
+/* focus 卡底部两个贴身按钮（图文交流/附加截图）：加间距防误触（B 风险3） */
+.focus>button,.focus>.text-button{margin-right:10px}
+
+/* ══════════ bolder：决策 KPI 条成为页面唯一的峰 ══════════ */
+/* 纪律：只用系统已有词汇（34px→30px/44px、danger 左缘条、pill 形态）；周围安静，峰才立得住 */
+
+/* 正常 KPI 安静下来：数字降为 30px，弱化与峰的竞争 */
+.decision-kpi strong{font-size:30px}
+
+/* 危险 KPI：整卡成为峰——左缘 danger 粗条（系统已有的警示词汇）+ 数字上到 44px display */
+.stat.kpi-danger{border-left:4px solid var(--danger);background:linear-gradient(150deg,#fff0ef,#fff 60%)}
+.stat.kpi-danger strong{font-size:44px;letter-spacing:-1.5px;line-height:1}
+.stat.kpi-danger .kpi-go{background:var(--danger);color:#fff;padding:3px 10px;border-radius:999px;font-size:11px}
+
+/* 未读 ≥50：仅数字 danger（与 99+ 徽章呼应，整卡保持安静） */
+.stat.kpi-num-danger strong{color:var(--danger)}
+
+/* ══════════ bolder 2+3：登录页店招化 / 员工 focus 卡 display 级 ══════════ */
+
+/* 登录页标语：第二行上琥珀——「这家店的身份色」 */
+.login-headline .hl{color:var(--accent-ink)}
+
+/* 店铺行店招化：brand-mark 同款渐变小圆标（26px），行距和字重收紧 */
+.shop-line{display:flex;align-items:center;gap:12px;margin:14px 0;font-size:16px;font-weight:700;color:var(--ink-2)}
+.shop-mark{
+  width:26px;height:26px;flex:none;border-radius:8px;display:grid;place-items:center;
+  font-style:normal;font-size:13px;font-weight:800;color:#fff;
+  background:linear-gradient(150deg,#c2610a,#92400e);
+  box-shadow:0 2px 6px rgba(146,64,14,.3);
+}
+.login-aside p{font-size:15px}
+
+/* 员工 focus 卡：任务标题上到系统 display 级（34px，与 KPI 数字同级） */
+.focus h2{font-size:34px;letter-spacing:-1px;line-height:1.3}
+@media(max-width:650px){.focus h2{font-size:26px}}
+
+/* ══════════ polish 批12 ══════════ */
+/* daily-finished：0.65 透明度使对比度贴 4.5 线 → 提至 0.8 */
+.daily-finished{opacity:.8}
+/* 账号区分组标签 */
+.acc-group-label{display:block;margin:14px 0 2px;font-size:13px;color:var(--accent-ink)}
+.acc-staff{border-top:1px dashed var(--line-strong);margin-top:8px;padding-top:4px}
+
+/* 选品库：批次折叠 + 条目压缩 */
+.batch-fold{margin:12px 0}
+.batch-fold>summary{
+  cursor:pointer;min-height:44px;display:flex;align-items:center;gap:10px;
+  font-weight:700;color:var(--ink-2);padding:8px 4px;border-radius:8px;
+}
+.batch-fold>summary::-webkit-details-marker{display:none}
+.batch-fold>summary::before{content:'▸';color:var(--accent);margin-right:4px}
+.batch-fold[open]>summary::before{content:'▾'}
+.batch-fold>summary:hover{background:var(--surface-2)}
+.batch-fold>summary .source-note{margin-left:auto}
+.sel-item{padding:12px 0;border-bottom:1px dashed var(--line)}
+.sel-item:last-child{border-bottom:0}
+.sel-item .text-button{margin-right:12px}
+.sel-item p{margin:4px 0}
+
+/* 待办墙折叠组 + 消息历史折叠 */
+.request-fold{margin-top:8px}
+.request-fold>summary,.notice-fold>summary{
+  cursor:pointer;min-height:44px;display:flex;align-items:center;gap:8px;
+  font-weight:700;color:var(--ink-2);padding:10px 14px;
+  background:var(--surface-2);border:1px solid var(--line);border-radius:12px;
+}
+.request-fold>summary::-webkit-details-marker,.notice-fold>summary::-webkit-details-marker{display:none}
+.request-fold>summary::before,.notice-fold>summary::before{content:'▸';color:var(--accent)}
+.request-fold[open]>summary::before,.notice-fold[open]>summary::before{content:'▾'}
+.request-fold>summary:hover,.notice-fold>summary:hover{color:var(--ink)}
+.request-fold[open]>summary{margin-bottom:12px}
+.notice-fold{border-bottom:1px solid var(--line)}
+.notice-fold>summary{background:transparent;border:0;border-radius:0;min-height:40px}
+.notice-fold[open]{padding-bottom:8px}
+
+/* ══════════ polish 第4轮修复 ══════════ */
+/* request-fold 在待办网格中通栏（B-R3a：不再只占一个网格单元） */
+#content .grid>.request-fold{grid-column:1/-1}
+/* 店主计划墙折叠同款通栏 */
+.plan-fold{margin:12px 0}
+/* shop-mark 浅端加深：13px 字需 4.5:1（#c2610a=4.19 不达标 → #a3540b≈4.7） */
+.shop-mark{background:linear-gradient(150deg,#a3540b,#92400e)}
+
+/* ══════════ make-interfaces-feel-better 批16 ══════════ */
+
+/* 1. 嵌套圆角：more-panel(20px) 内 summary = 20-18≈10px（同心公式） */
+.more-panel summary{border-radius:10px}
+
+/* 2. 对话框退出动画：160ms ease-out + 8px 上浮（退出比进入柔和，exits softer than enters） */
+dialog.closing{animation:modalOut 160ms ease-out forwards!important}
+@keyframes modalOut{to{opacity:0;transform:translateY(8px) scale(.985)}}
+
+/* 3. toast 退出改 ease-out（enter/exit 同曲线原则） */
+#toast.toast-out{animation:toastOut 200ms ease-out both}
+
+/* 4. 文字换行：标题 balance 防孤字，正文 pretty 防孤行 */
+h1,h2,h3{text-wrap:balance}
+p{text-wrap:pretty}
+
+/* 5. 数字滚动：计时器/同步时间等动态数字防布局抖动 */
+[data-task-clock],.top-actions span,.queue-item small,.message small,.env-chip{font-variant-numeric:tabular-nums}
+
+/* 6. font smoothing：根层抗锯齿 */
+body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}
+
+/* 7. 按压统一 0.96（原 theme 0.98 偏弱 / 基础层 0.955 偏强） */
+button:active:not(:disabled){transform:scale(.96)!important}
+/* 大卡片按压更克制：0.99 */
+.request:active{transform:scale(.99)}
+
+/* 8. 阴影双层（环境光 + 关键光）：primary 按钮与 toast */
+button.primary{box-shadow:0 1px 2px rgba(146,64,14,.2),0 4px 14px rgba(146,64,14,.32)}
+#toast{box-shadow:0 1px 2px rgba(0,0,0,.15),0 14px 44px rgba(0,0,0,.28)}
+
+/* 9. 桌面密集表格操作按钮 ≥40px（dense desktop 指导线） */
+.shop-table .cell-actions button{min-height:40px}
+
+/* ═══ make-interfaces-feel-better 批18：状态可见性 ═══ */
+/* 未来任务弱化显示（未到执行时间） */
+.queue-item.future-task{border-left:2px dashed var(--line-strong);background:transparent}
+.queue-item.future-task h3{color:var(--ink-2);font-weight:600}
+.queue-item.future-task .badge{opacity:.9}
+
+/* ═══ 批20：消息页 A+B 组合 / 批量验收 ═══ */
+/* 消息历史搜索框 */
+#content input[type=search].record-search{margin:8px 0}
+/* 批量验收操作条 */
+.batch-bar{background:var(--accent-bg);border:1px solid #f3d9ae;border-radius:12px;padding:10px 14px;margin:8px 0}
+.batch-bar button{min-height:40px}
+
+/* ══════════ 批21：UI 库模式原生实现 ══════════ */
+
+/* ── Card Spotlight（Aceternity 模式）：卡片跟随鼠标的琥珀聚光 ── */
+.card{position:relative}
+.card.spotlight-on::after{
+  content:'';position:absolute;inset:0;border-radius:inherit;pointer-events:none;
+  background:radial-gradient(420px circle at var(--mx,50%) var(--my,50%),rgba(217,119,6,.07),transparent 65%);
+  transition:opacity .3s ease;opacity:1;z-index:0;
+}
+.card>*{position:relative;z-index:1}
+
+/* ── Timeline 光束（Aceternity 模式）：滚动驱动的竖线填充 ── */
+.timeline{position:relative}
+.timeline::before{
+  content:'';position:absolute;left:0;top:0;bottom:0;width:2px;
+  background:var(--line);border-radius:2px;
+}
+@supports (animation-timeline: view()){
+  .timeline::before{background:linear-gradient(180deg,var(--accent) 0%,var(--line) 100%);transform-origin:top;animation:timelineGrow linear both;animation-timeline:view();animation-range:entry 0% cover 40%;}
+  @keyframes timelineGrow{from{transform:scaleY(.15)}to{transform:scaleY(1)}}
+}
+.timeline-entry{position:relative}
+.timeline-entry::before{
+  content:'';position:absolute;left:-4px;top:6px;width:8px;height:8px;border-radius:50%;
+  background:var(--accent);box-shadow:0 0 0 3px rgba(217,119,6,.15);
+}
+
+/* ── Border Beam（Cult UI 模式）：逾期案件边缘流动光束 ── */
+@property --beam-angle{syntax:'<angle>';initial-value:0deg;inherits:false}
+.message.case-overdue{position:relative;overflow:hidden}
+.message.case-overdue::after{
+  content:'';position:absolute;inset:0;border-radius:inherit;pointer-events:none;
+  background:conic-gradient(from var(--beam-angle),transparent 0deg,rgba(217,45,32,.18) 40deg,transparent 90deg,transparent 270deg,rgba(217,45,32,.18) 310deg,transparent 360deg);
+  animation:beamSpin 6s linear infinite;
+}
+@keyframes beamSpin{to{--beam-angle:360deg}}
+@media (prefers-reduced-motion:reduce){.message.case-overdue::after{animation:none}}
+
+/* ══════════ 批20：页面版本更新提示 ══════════ */
+/* 长期打开的标签页拿不到新 JS，显示会导致数据/文案对不上。
+   检测到服务端资源版本变化后，顶部挂一条常驻提示直到用户处理。 */
+.version-notice{
+  position:fixed;top:0;left:0;right:0;z-index:60;
+  display:flex;align-items:center;justify-content:center;gap:12px;
+  flex-wrap:wrap;padding:10px 16px;
+  background:#fff7ea;border-bottom:1px solid #f0cf99;
+  box-shadow:0 4px 14px rgba(120,70,10,.12);
+  color:#7c3d08;font-size:13px;font-weight:600;
+}
+.version-notice button{flex:0 0 auto}
+@media(max-width:650px){.version-notice{justify-content:space-between;font-size:12px;padding:8px 12px}}

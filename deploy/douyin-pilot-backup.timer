@@ -1,0 +1,12 @@
+[Unit]
+Description=Daily backup timer for the Douyin operations pilot
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+RandomizedDelaySec=300
+AccuracySec=1min
+Persistent=true
+Unit=douyin-pilot-backup.service
+
+[Install]
+WantedBy=timers.target

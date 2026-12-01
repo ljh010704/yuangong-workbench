@@ -1,0 +1,10 @@
+[Unit]
+Description=Office split DNS (your-domain.duckdns.org -> 192.168.1.10)
+After=network.target
+
+[Service]
+ExecStart=/usr/sbin/dnsmasq -C /opt/workbench/deploy/dnsmasq-office.conf --keep-in-foreground
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

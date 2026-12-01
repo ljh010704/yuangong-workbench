@@ -1,0 +1,14 @@
+[Unit]
+Description=Nightly consistent backup of the Douyin operations pilot
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/workbench
+ExecStart=/usr/bin/python3 "/opt/workbench/deploy/backup_daily.py"
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+TimeoutStartSec=900

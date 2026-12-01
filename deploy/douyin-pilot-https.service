@@ -1,0 +1,15 @@
+[Unit]
+Description=Douyin pilot localhost HTTPS proxy
+After=douyin-pilot.service
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/workbench
+ExecStartPre="/opt/workbench/runtime/nginx-dist/usr/sbin/nginx" -p "/opt/workbench/" -c "/opt/workbench/deploy/nginx-local.conf" -e stderr -t
+ExecStart="/opt/workbench/runtime/nginx-dist/usr/sbin/nginx" -p "/opt/workbench/" -c "/opt/workbench/deploy/nginx-local.conf" -e stderr -g "daemon off;"
+ExecReload="/opt/workbench/runtime/nginx-dist/usr/sbin/nginx" -p "/opt/workbench/" -c "/opt/workbench/deploy/nginx-local.conf" -e stderr -t
+ExecReload="/opt/workbench/runtime/nginx-dist/usr/sbin/nginx" -p "/opt/workbench/" -c "/opt/workbench/deploy/nginx-local.conf" -e stderr -s reload
+KillSignal=SIGQUIT
+Restart=on-failure
+UMask=0077
+NoNewPrivileges=yes

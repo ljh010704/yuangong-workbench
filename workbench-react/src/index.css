@@ -1,0 +1,74 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* 柔和暖橙主题：与 theme-jinx.css token 对齐 */
+@layer base {
+  html {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+  body {
+    @apply bg-bg text-ink font-sans;
+    background-image:
+      radial-gradient(1100px 600px at 85% -10%, #fdf3e2 0%, transparent 55%),
+      radial-gradient(900px 520px at -8% 30%, #fdf6ec 0%, transparent 50%);
+    background-attachment: fixed;
+  }
+  h1, h2, h3 { text-wrap: balance; }
+  p { text-wrap: pretty; }
+  button { @apply cursor-pointer disabled:opacity-70 disabled:cursor-not-allowed; }
+}
+
+@layer components {
+  .card { @apply bg-surface border border-line rounded-lg p-5 shadow-soft relative; }
+  .panel { @apply bg-surface border border-line rounded-lg p-5 shadow-soft relative; }
+  .btn { @apply bg-surface border border-line-strong text-ink rounded-xl font-semibold px-4 py-2 min-h-[44px] shadow-[0_1px_2px_rgba(93,64,28,.05)] transition-colors duration-200; }
+  .btn:hover { @apply bg-[#fdfbf7] border-[#c9a97a] shadow-[0_2px_6px_rgba(93,64,28,.08)]; }
+  .btn-primary {
+    @apply border-0 text-white font-bold rounded-xl px-4 py-2 min-h-[44px];
+    background: linear-gradient(135deg, #b45309, #92400e);
+    box-shadow: 0 1px 2px rgba(146, 64, 14, 0.2), 0 4px 14px rgba(146, 64, 14, 0.32);
+  }
+  .btn-primary:hover { box-shadow: 0 6px 18px rgba(146, 64, 14, 0.4); }
+  .btn-primary:active { transform: scale(0.96); }
+  .btn:active { transform: scale(0.96); }
+  .badge { @apply inline-block px-2 py-0.5 rounded-full text-xs font-bold bg-accent-bg text-accent-ink border border-[#f3d9ae]; }
+  .badge-green { @apply bg-success-bg border-[#bfe3d0] text-success; }
+  .badge-red { @apply bg-danger-bg border-[#f5c2bd] text-danger-ink; }
+  .badge-orange { @apply bg-warning-bg border-[#f0d9a8] text-warning; }
+  .eyebrow { @apply text-xs tracking-[2px] font-bold text-accent-ink; }
+  .source-note { @apply text-[13px] text-muted leading-relaxed; }
+  .btn-focus-ring:focus-visible { outline: 3px solid rgba(217, 119, 6, 0.5); outline-offset: 2px; }
+  .nav-active { @apply bg-accent-bg text-accent-ink; box-shadow: inset 3px 0 0 var(--accent); }
+}
+
+/* Border Beam（Cult UI 模式）：@property 角度旋转 */
+@property --beam-angle { syntax: '<angle>'; initial-value: 0deg; inherits: false; }
+.border-beam-host::before {
+  content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  background: conic-gradient(from var(--beam-angle), transparent 0deg, var(--beam-color, rgba(217,45,32,.18)) 40deg, transparent 90deg, transparent 270deg, var(--beam-color, rgba(217,45,32,.18)) 310deg, transparent 360deg);
+  animation: beamSpin 6s linear infinite;
+}
+@keyframes beamSpin { to { --beam-angle: 360deg; } }
+@media (prefers-reduced-motion: reduce) { .border-beam-host::before { animation: none; } }
+
+/* Timeline（Aceternity 模式）：光束竖线滚动驱动 */
+.timeline-beam { position: relative; }
+.timeline-beam::before {
+  content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 2px; border-radius: 2px;
+  background: var(--line);
+}
+@supports (animation-timeline: view()) {
+  .timeline-beam::before { background: linear-gradient(180deg, var(--accent) 0%, var(--line) 100%); transform-origin: top; animation: timelineGrow linear both; animation-timeline: view(); animation-range: entry 0% cover 40%; }
+  @keyframes timelineGrow { from { transform: scaleY(0.15); } to { transform: scaleY(1); } }
+}
+.timeline-dot { position: relative; }
+.timeline-dot::before {
+  content: ''; position: absolute; left: -24px; top: 6px; width: 8px; height: 8px; border-radius: 50%;
+  background: var(--accent); box-shadow: 0 0 0 3px rgba(217, 119, 6, 0.15);
+}
+
+/* 按压反馈（make-interfaces-feel-better: 0.96） */
+button:active:not(:disabled) { transform: scale(0.96); }
+.tabular-nums { font-variant-numeric: tabular-nums; }
