@@ -3,6 +3,8 @@ export const REMEMBER_KEY = 'ops_remember_v1'
 export const REMEMBER_DURATION = 3 * 24 * 60 * 60 * 1000
 
 let token = null
+const etagStore = new Map()
+export function clearApiCache() { etagStore.clear() }
 export function remembered() {
   try {
     const saved = JSON.parse(localStorage.getItem(REMEMBER_KEY) || 'null')
@@ -50,6 +52,8 @@ export async function api(path, method = 'GET', value, key, retry = true) {
   const headers = {}
   if (token) headers.Authorization = 'Bearer ' + token
   if (key) headers['Idempotency-Key'] = key
+  const cacheKey = method === 'GET' && path === '/ops/bootstrap' ? (token || '') + ':' + path : null
+  if (cacheKey && etagStore.has(cacheKey)) headers['If-None-Match'] = etagStore.get(cacheKey).etag
   let body
   if (value !== undefined) {
     if (value instanceof FormData) body = value
@@ -63,6 +67,9 @@ export async function api(path, method = 'GET', value, key, retry = true) {
     r = await fetch('/api/v1' + path, { method, headers, body, signal: AbortSignal.timeout(20000) })
   } catch (e) {
     throw new Error(e.name === 'TimeoutError' ? '连接超时，请检查网络后重试' : '网络连接中断，请检查网络后重试')
+  }
+  if (r.status === 304 && cacheKey && etagStore.has(cacheKey)) {
+    return etagStore.get(cacheKey).data
   }
   let result
   try { result = await r.json() } catch (e) { throw new Error('服务返回异常，请刷新重试') }
@@ -82,6 +89,7 @@ export async function api(path, method = 'GET', value, key, retry = true) {
     throw err
   }
   if (result.errors?.length) throw new Error(result.errors.map(x => x.message).join('；'))
+  if (cacheKey && r.headers.get('ETag')) etagStore.set(cacheKey, { etag: r.headers.get('ETag'), data: result })
   return result
 }
 

@@ -4,6 +4,7 @@ import argparse
 from contextlib import contextmanager
 from datetime import datetime, timezone
 import http.client
+import gzip
 import hashlib
 import hmac
 import html
@@ -52,6 +53,27 @@ def store_queue_db():
     st.commit()
     return st
 
+
+def render_error_page(status, title, subtitle):
+    code = html.escape(str(status))
+    t = html.escape(str(title))
+    sub = html.escape(str(subtitle))
+    return f"""<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{code} · 展秋运营工作台</title><style>
+*{{box-sizing:border-box}} body{{margin:0;min-height:100vh;display:grid;place-items:center;padding:20px;font-family:system-ui,-apple-system,'PingFang SC','Microsoft YaHei',sans-serif;color:#231f1b;
+background:radial-gradient(760px 460px at 88% 4%,rgba(254,215,170,.55) 0%,transparent 62%),radial-gradient(640px 420px at 8% 88%,rgba(253,230,138,.4) 0%,transparent 60%),#faf6f0}}
+.card{{max-width:440px;width:100%;text-align:center;padding:40px 28px;border-radius:24px;background:rgba(255,255,255,.86);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);
+border:1px solid rgba(217,196,169,.55);box-shadow:0 1px 0 rgba(255,255,255,.92) inset,0 14px 36px -10px rgba(120,74,24,.15);animation:pop .38s cubic-bezier(.22,1,.36,1) both}}
+@keyframes pop{{from{{opacity:0;transform:translateY(16px) scale(.97)}}to{{opacity:1;transform:none}}}}
+.mark{{width:48px;height:48px;margin:0 auto 14px;border-radius:14px;display:grid;place-items:center;color:#fff;font-size:24px;font-weight:800;
+background:linear-gradient(135deg,#f59e0b,#c2410c);box-shadow:0 8px 20px rgba(194,65,12,.32)}}
+.pill{{display:inline-block;padding:4px 12px;border-radius:999px;background:#fef3e2;color:#b45309;font-size:12px;font-weight:700;margin-bottom:10px}}
+.code{{font-size:56px;font-weight:800;line-height:1;letter-spacing:-1px;margin:4px 0 12px}}
+h1{{font-size:20px;margin:0 0 8px}} p{{font-size:14px;color:#7c7267;line-height:1.65;margin:0 0 24px}}
+.btn{{display:inline-block;padding:11px 24px;border-radius:14px;text-decoration:none;color:#fff;font-weight:700;font-size:14px;
+background:linear-gradient(135deg,#ea7b1c,#c2510a);box-shadow:0 4px 14px -2px rgba(194,81,10,.38);transition:transform .2s cubic-bezier(.22,1,.36,1),box-shadow .2s}}
+.btn:hover{{transform:translateY(-1.5px);box-shadow:0 8px 22px -4px rgba(194,81,10,.48)}}
+</style></head><body><div class="card"><div class="mark">秋</div><div class="pill">展秋运营 · 多店协同工作台</div><div class="code">{code}</div><h1>{t}</h1><p>{sub}</p><a class="btn" href="/workbench">返回工作台首页</a></div></body></html>"""
 
 def store_queue_page():
     st = store_queue_db()
@@ -156,11 +178,33 @@ class Policy:
                 raise Denied('当前项目为只读，不能提交工作结果。')
         return json.loads(body)
 
+    def clear_actor_cache(self):
+        cache = getattr(self, '_actor_cache', None)
+        if cache is not None:
+            cache.clear()
+
     def actor(self, headers):
+        token = next((v[7:] for k, v in headers.items() if k.lower() == 'authorization' and v.startswith('Bearer ')), '')
+        cache = getattr(self, '_actor_cache', None)
+        if cache is None:
+            cache = {}
+            self._actor_cache = cache
+        now = time.monotonic()
+        tkey = hashlib.sha256(token.encode()).hexdigest() if token else None
+        if tkey and tkey in cache:
+            user, sup, exp = cache[tkey]
+            if now < exp:
+                return user, sup
+            cache.pop(tkey, None)
         user = self.request_json(headers, 'GET', '/user')
         if hasattr(self, 'accounts'):
             self.accounts.guard_session(user, headers)
-        return user, user['id'] in self.config['supervisor_ids']
+        sup = user['id'] in self.config['supervisor_ids']
+        if tkey:
+            if len(cache) > 256:
+                cache.clear()
+            cache[tkey] = (user, sup, now + 20.0)
+        return user, sup
 
     def state(self, task):
         if task.get('done'):
@@ -290,10 +334,14 @@ class Handler(BaseHTTPRequestHandler):
         for key, value in headers:
             if key.lower() not in HOP_HEADERS:
                 self.send_header(key, value)
+        t0 = getattr(self, '_req_start', None)
+        if t0 is not None:
+            dur = (time.perf_counter() - t0) * 1000.0
+            self.send_header('Server-Timing', f'app;dur={dur:.1f}')
         self.send_header('Content-Length', str(len(body)))
         self.send_header('X-Content-Type-Options', 'nosniff')
         self.end_headers()
-        if self.command != 'HEAD':
+        if self.command != 'HEAD' and status != 304:
             self.wfile.write(body)
 
     def send_json(self, status, value):
@@ -332,6 +380,7 @@ class Handler(BaseHTTPRequestHandler):
         return remote
 
     def handle_request(self):
+        self._req_start = time.perf_counter()
         try:
             rawpath = urlsplit(self.path).path
             path = unquote(rawpath)
@@ -779,6 +828,45 @@ class Handler(BaseHTTPRequestHandler):
             if path.startswith('/api/v1/ops/'):
                 # 先在锁外完成上游会话校验；SQLite WAL 读请求不持全局互斥锁，仅写请求串行加锁
                 user, supervisor = self.server.policy.actor(headers)
+                if self.command in ('GET', 'HEAD') and path == '/api/v1/ops/bootstrap':
+                    rev = self.server.operations.revision()
+                    ckey = (user['id'], bool(supervisor), rev)
+                    etag = f'"rev-{rev}-{user["id"]}"'
+                    bcache = getattr(self.server, '_boot_cache', None)
+                    if bcache is None:
+                        bcache = {}
+                        self.server._boot_cache = bcache
+                    if self.headers.get('If-None-Match') == etag:
+                        self.send_data(304, b'', [('ETag', etag), ('Cache-Control', 'no-cache')])
+                        return
+                    entry = bcache.get(ckey)
+                    now_m = time.monotonic()
+                    if not entry or now_m > entry[2]:
+                        value = self.server.operations.route(user, supervisor, self.command, path, body,
+                            self.headers.get('Idempotency-Key', ''), urlsplit(self.path).query)
+                        raw_bytes = json.dumps(value, ensure_ascii=False).encode('utf-8')
+                        gz_bytes = gzip.compress(raw_bytes, compresslevel=5)
+                        if len(bcache) > 32:
+                            bcache.clear()
+                        entry = (raw_bytes, gz_bytes, now_m + 5.0)
+                        bcache[ckey] = entry
+                    accept_enc = self.headers.get('Accept-Encoding', '')
+                    if 'gzip' in accept_enc:
+                        self.send_data(200, entry[1], [
+                            ('Content-Type', 'application/json; charset=utf-8'),
+                            ('Content-Encoding', 'gzip'),
+                            ('Vary', 'Accept-Encoding'),
+                            ('ETag', etag),
+                            ('Cache-Control', 'no-cache'),
+                        ])
+                    else:
+                        self.send_data(200, entry[0], [
+                            ('Content-Type', 'application/json; charset=utf-8'),
+                            ('Vary', 'Accept-Encoding'),
+                            ('ETag', etag),
+                            ('Cache-Control', 'no-cache'),
+                        ])
+                    return
                 if self.command in ('GET', 'HEAD'):
                     value = self.server.operations.route(user, supervisor, self.command, path, body,
                         self.headers.get('Idempotency-Key', ''), urlsplit(self.path).query)
@@ -786,6 +874,9 @@ class Handler(BaseHTTPRequestHandler):
                     with LOCK:
                         value = self.server.operations.route(user, supervisor, self.command, path, body,
                             self.headers.get('Idempotency-Key', ''), urlsplit(self.path).query)
+                        bcache = getattr(self.server, '_boot_cache', None)
+                        if bcache:
+                            bcache.clear()
                 self.send_json(200, value)
                 return
             if self.command in ('GET','HEAD') and path.startswith('/api/') and path != '/api/v1/info':
@@ -796,7 +887,15 @@ class Handler(BaseHTTPRequestHandler):
                         raise Denied('员工仅能访问本人的工作台任务与证明。')
                     self.server.operations.guard_engine_read(int(owned[1]),user)
             if not path.startswith('/api/'):
-                self.send_json(404,{'message':'请使用运营工作台入口。'})
+                if 'text/html' in self.headers.get('Accept', ''):
+                    self.send_data(404, render_error_page(404, '这个页面走丢了', '你访问的地址不存在，请点击下方按钮回到展秋运营工作台。').encode('utf-8'), [
+                        ('Content-Type', 'text/html; charset=utf-8'),
+                        ('Cache-Control', 'no-store'),
+                        ('Content-Security-Policy', "default-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'"),
+                        ('X-Frame-Options', 'DENY'),
+                    ])
+                else:
+                    self.send_json(404,{'message':'请使用展秋运营工作台入口。'})
                 return
             if path.startswith('/api/v1/workflow/'):
                 if self.command not in ('GET', 'HEAD'):

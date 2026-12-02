@@ -75,6 +75,15 @@ class Operations:
         try:
             with self.db() as db:
                 db.execute('PRAGMA journal_mode=WAL')
+            db.execute('PRAGMA synchronous=NORMAL')
+            db.executescript('''
+                CREATE INDEX IF NOT EXISTS idx_tasks_status_emp ON tasks(status, employee_id);
+                CREATE INDEX IF NOT EXISTS idx_events_task_action ON events(task_id, action, created);
+                CREATE INDEX IF NOT EXISTS idx_events_created ON events(created);
+                CREATE INDEX IF NOT EXISTS idx_requests_task_status ON requests(task_id, status);
+                CREATE INDEX IF NOT EXISTS idx_notifs_user_due ON notifications(user_id, due_at, confirmed_at);
+                CREATE INDEX IF NOT EXISTS idx_work_spans_stop ON work_spans(stop);
+            ''')
         except sqlite3.Error:
             pass
         with self.db() as db:
@@ -165,6 +174,9 @@ class Operations:
         db.row_factory = sqlite3.Row
         db.execute('PRAGMA foreign_keys=ON')
         db.execute('PRAGMA busy_timeout=20000')
+        db.execute('PRAGMA synchronous=NORMAL')
+        db.execute('PRAGMA temp_store=MEMORY')
+        db.execute('PRAGMA cache_size=-16000')
         try:
             with db:
                 yield db

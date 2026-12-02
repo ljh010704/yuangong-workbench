@@ -122,12 +122,14 @@ class Accounts:
         with self.ops.db() as db:
             db.execute('DELETE FROM account_sessions WHERE token_hash=?',
                        (hashlib.sha256(token.encode()).hexdigest(),))
+        if hasattr(self.base, 'clear_actor_cache'): self.base.clear_actor_cache()
 
     def revoke(self, uid):
         with self.ops.db() as db:
             db.execute('INSERT OR REPLACE INTO account_revocations VALUES(?,?)', (uid, time.time()))
             db.execute('DELETE FROM account_sessions WHERE user_id=?', (uid,))
             db.execute('UPDATE account_links SET used=? WHERE user_id=? AND used IS NULL', (time.time(), uid))
+        if hasattr(self.base, 'clear_actor_cache'): self.base.clear_actor_cache()
 
     def run_password_cli(self, arguments, password):
         # Use the official interactive CLI so the password is never visible in argv or logs.

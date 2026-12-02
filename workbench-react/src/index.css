@@ -2,48 +2,153 @@
 @tailwind components;
 @tailwind utilities;
 
-/* 柔和暖橙主题：与 theme-jinx.css token 对齐 */
+/* 展秋运营 · 暖橙毛玻璃 + 流体弹簧动效体系（全局覆盖全站 8 页面、登录页、错误页与移动端） */
+:root {
+  --accent: #d97706;
+  --line: rgba(217, 196, 169, 0.5);
+  --muted: #7c7267;
+  --danger: #d92d20;
+}
+
 @layer base {
   html {
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    scroll-behavior: smooth;
   }
   body {
     @apply bg-bg text-ink font-sans;
-    background-image:
-      radial-gradient(1100px 600px at 85% -10%, #fdf3e2 0%, transparent 55%),
-      radial-gradient(900px 520px at -8% 30%, #fdf6ec 0%, transparent 50%);
+    background:
+      radial-gradient(760px 460px at 88% 4%, rgba(254, 215, 170, 0.52) 0%, transparent 62%),
+      radial-gradient(640px 420px at 8% 88%, rgba(253, 230, 138, 0.38) 0%, transparent 60%),
+      radial-gradient(520px 360px at 50% 40%, rgba(255, 237, 213, 0.42) 0%, transparent 65%),
+      #faf6f0;
+    background-size: 130% 130%;
     background-attachment: fixed;
+    animation: warmAurora 16s ease-in-out infinite alternate;
   }
   h1, h2, h3 { text-wrap: balance; }
   p { text-wrap: pretty; }
-  button { @apply cursor-pointer disabled:opacity-70 disabled:cursor-not-allowed; }
+  button { @apply cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed; }
+}
+
+@keyframes warmAurora {
+  0% { background-position: 0% 0%; }
+  100% { background-position: 100% 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  body { animation: none; }
+  .pulse-dot { animation: none !important; }
 }
 
 @layer components {
-  .card { @apply bg-surface border border-line rounded-lg p-5 shadow-soft relative; }
-  .panel { @apply bg-surface border border-line rounded-lg p-5 shadow-soft relative; }
-  .btn { @apply bg-surface border border-line-strong text-ink rounded-xl font-semibold px-4 py-2 min-h-[44px] shadow-[0_1px_2px_rgba(93,64,28,.05)] transition-colors duration-200; }
-  .btn:hover { @apply bg-[#fdfbf7] border-[#c9a97a] shadow-[0_2px_6px_rgba(93,64,28,.08)]; }
-  .btn-primary {
-    @apply border-0 text-white font-bold rounded-xl px-4 py-2 min-h-[44px];
-    background: linear-gradient(135deg, #b45309, #92400e);
-    box-shadow: 0 1px 2px rgba(146, 64, 14, 0.2), 0 4px 14px rgba(146, 64, 14, 0.32);
+  .card, .panel {
+    background: rgba(255, 255, 255, 0.86);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    border: 1px solid rgba(217, 196, 169, 0.52);
+    border-radius: 22px;
+    padding: 1.25rem;
+    position: relative;
+    box-shadow:
+      0 1px 0 rgba(255, 255, 255, 0.92) inset,
+      0 8px 28px -8px rgba(120, 74, 24, 0.11),
+      0 2px 6px rgba(120, 74, 24, 0.04);
+    transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+                box-shadow 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+                border-color 0.25s ease;
   }
-  .btn-primary:hover { box-shadow: 0 6px 18px rgba(146, 64, 14, 0.4); }
-  .btn-primary:active { transform: scale(0.96); }
-  .btn:active { transform: scale(0.96); }
-  .badge { @apply inline-block px-2 py-0.5 rounded-full text-xs font-bold bg-accent-bg text-accent-ink border border-[#f3d9ae]; }
+  .kpi-card {
+    transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+                box-shadow 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+                border-color 0.25s ease;
+  }
+  .kpi-card:hover {
+    transform: translateY(-4px) scale(1.012);
+    box-shadow:
+      0 1px 0 rgba(255, 255, 255, 0.96) inset,
+      0 18px 36px -10px rgba(180, 83, 9, 0.18),
+      0 4px 12px rgba(180, 83, 9, 0.08);
+    border-color: rgba(245, 158, 11, 0.45);
+  }
+  .glass-sidebar {
+    background: rgba(255, 252, 247, 0.82);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    border-right: 1px solid rgba(217, 196, 169, 0.48);
+  }
+  .glass-bottom-nav {
+    background: rgba(255, 252, 247, 0.88);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    border-top: 1px solid rgba(217, 196, 169, 0.5);
+  }
+  .btn {
+    @apply text-ink rounded-[14px] font-semibold px-4 py-2 min-h-[42px] inline-flex items-center justify-center gap-1.5;
+    background: rgba(255, 255, 255, 0.88);
+    border: 1px solid rgba(217, 196, 169, 0.65);
+    box-shadow: 0 1px 2px rgba(93, 64, 28, 0.05);
+    transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+                background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.22s ease;
+  }
+  .btn:hover:not(:disabled) {
+    background: #ffffff;
+    border-color: rgba(217, 119, 6, 0.48);
+    transform: translateY(-1px);
+    box-shadow: 0 6px 16px -4px rgba(120, 74, 24, 0.12);
+  }
+  .btn-primary {
+    @apply border-0 text-white font-bold rounded-[14px] px-4 py-2 min-h-[42px] inline-flex items-center justify-center gap-1.5 relative overflow-hidden;
+    background: linear-gradient(135deg, #ea7b1c 0%, #c2510a 100%);
+    box-shadow:
+      0 4px 14px -2px rgba(194, 81, 10, 0.38),
+      0 1px 0 rgba(255, 255, 255, 0.28) inset;
+    transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.25s ease;
+  }
+  .btn-primary::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(110deg, transparent 25%, rgba(255, 255, 255, 0.28) 50%, transparent 75%);
+    transform: translateX(-125%);
+    transition: transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+    pointer-events: none;
+  }
+  .btn-primary:hover:not(:disabled)::after { transform: translateX(125%); }
+  .btn-primary:hover:not(:disabled) {
+    transform: translateY(-1.5px);
+    box-shadow: 0 8px 22px -4px rgba(194, 81, 10, 0.5);
+  }
+  .btn-primary:active:not(:disabled),
+  .btn:active:not(:disabled) { transform: scale(0.96); }
+
+  .badge { @apply inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-accent-bg text-accent-ink border border-[#f3d9ae]; }
   .badge-green { @apply bg-success-bg border-[#bfe3d0] text-success; }
   .badge-red { @apply bg-danger-bg border-[#f5c2bd] text-danger-ink; }
   .badge-orange { @apply bg-warning-bg border-[#f0d9a8] text-warning; }
   .eyebrow { @apply text-xs tracking-[2px] font-bold text-accent-ink; }
   .source-note { @apply text-[13px] text-muted leading-relaxed; }
   .btn-focus-ring:focus-visible { outline: 3px solid rgba(217, 119, 6, 0.5); outline-offset: 2px; }
-  .nav-active { @apply bg-accent-bg text-accent-ink; box-shadow: inset 3px 0 0 var(--accent); }
+  .nav-active { @apply text-accent-ink font-bold; }
+
+  tbody tr { transition: background-color 0.18s ease; }
+  tbody tr:hover { background-color: rgba(253, 241, 224, 0.35); }
 }
 
-/* Border Beam（Cult UI 模式）：@property 角度旋转 */
+@keyframes softPulseRing {
+  0% { box-shadow: 0 0 0 0 rgba(26, 127, 78, 0.45); }
+  70% { box-shadow: 0 0 0 8px rgba(26, 127, 78, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(26, 127, 78, 0); }
+}
+.pulse-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  background: #1a7f4e;
+  animation: softPulseRing 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
 @property --beam-angle { syntax: '<angle>'; initial-value: 0deg; inherits: false; }
 .border-beam-host::before {
   content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
@@ -53,7 +158,6 @@
 @keyframes beamSpin { to { --beam-angle: 360deg; } }
 @media (prefers-reduced-motion: reduce) { .border-beam-host::before { animation: none; } }
 
-/* Timeline（Aceternity 模式）：光束竖线滚动驱动 */
 .timeline-beam { position: relative; }
 .timeline-beam::before {
   content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 2px; border-radius: 2px;
@@ -69,6 +173,5 @@
   background: var(--accent); box-shadow: 0 0 0 3px rgba(217, 119, 6, 0.15);
 }
 
-/* 按压反馈（make-interfaces-feel-better: 0.96） */
 button:active:not(:disabled) { transform: scale(0.96); }
 .tabular-nums { font-variant-numeric: tabular-nums; }

@@ -1,6 +1,8 @@
 import { useEffect, useState, useCallback, useRef } from 'react'
 import { motion, AnimatePresence, MotionConfig } from 'framer-motion'
-import { api, post, saveToken, initToken, pendingList, hasToken, ApiError } from './lib/api.js'
+import { LayoutDashboard, CheckCircle2, Bell, ClipboardList, BarChart3, FileText, PackageSearch, Store, SlidersHorizontal, RefreshCw, LogOut, MoreHorizontal } from 'lucide-react'
+import { StatusErrorPage } from './components/ErrorView.jsx'
+import { api, post, saveToken, initToken, pendingList, hasToken, clearApiCache, ApiError } from './lib/api.js'
 import { usePulse } from './lib/pulse.js'
 import TaskDetailModal from './components/TaskDetailModal.jsx'
 import ImageEvidencePicker, { EvidenceGallery } from './components/ImageEvidencePicker.jsx'
@@ -18,19 +20,21 @@ import Settings from './views/Settings.jsx'
 
 // ── App 壳：登录态 + bootstrap 数据 + pulse 心跳 + 视图切换 ──
 const NAV = [
-  { id: 'home', label: data => (data.me.boss ? '运营首页' : '当前任务') },
-  { id: 'messages', label: () => '消息与确认' },
-  { id: 'records', label: () => '任务记录' },
-  { id: 'reports', label: () => '自动工作日报' },
-  { id: 'applications', label: () => '员工申请' },
-  { id: 'selection', label: () => '选品库' },
-  { id: 'business', label: () => '售后与经营' },
-  { id: 'settings', label: () => '工作与通知' }
+  { id: 'home', label: data => (data.me.boss ? '运营首页' : '当前任务'), icon: data => (data.me.boss ? LayoutDashboard : CheckCircle2) },
+  { id: 'messages', label: () => '消息与确认', icon: () => Bell },
+  { id: 'records', label: () => '任务记录', icon: () => ClipboardList },
+  { id: 'reports', label: () => '自动工作日报', icon: () => BarChart3 },
+  { id: 'applications', label: () => '员工申请', icon: () => FileText },
+  { id: 'selection', label: () => '选品库', icon: () => PackageSearch },
+  { id: 'business', label: () => '售后与经营', icon: () => Store },
+  { id: 'settings', label: () => '工作与通知', icon: () => SlidersHorizontal }
 ]
 
 export default function App() {
   const [token, setToken] = useState(() => initToken())
-  const [data, setData] = useState(null)
+  const [data, setData] = useState(() => {
+    try { return initToken() ? JSON.parse(sessionStorage.getItem('ops_boot_snap_v1') || 'null') : null } catch (e) { return null }
+  })
   const [view, setView] = useState(() => new URL(location.href).searchParams.get('view') || 'home')
   // 手机「分享到工作台」由原版 sw.js 落到 /workbench?share=1；分享队列的读取与保存只在原版实现，转交 /v1 处理
   useEffect(() => {
@@ -42,6 +46,7 @@ export default function App() {
   const [taskOpen, setTaskOpen] = useState(null) // 任务详情弹窗
   const [moreOpen, setMoreOpen] = useState(false)
   const [netBanner, setNetBanner] = useState(false)
+  const [refreshing, setRefreshing] = useState(false)
   const toastTimer = useRef(null)
 
   const showToast = useCallback((text, kind = 'info', action = null) => {
@@ -52,14 +57,16 @@ export default function App() {
 
   const refresh = useCallback(async (force = false) => {
     if (!hasToken()) return
+    setRefreshing(true)
     try {
       const d = await api('/ops/bootstrap')
       setData(d)
+      try { sessionStorage.setItem('ops_boot_snap_v1', JSON.stringify(d)) } catch (e) {}
       setNetBanner(false)
     } catch (e) {
       if (e.status === 401) { setToken(null); setData(null) }
       else showToast(e.message, 'error')
-    }
+    } finally { setRefreshing(false) }
   }, [showToast])
 
   // 处理邮件验证链接（已登录态打开 #verify-email=<token>）
@@ -96,6 +103,8 @@ export default function App() {
   }
   const logout = async () => {
     try { await api('/user/logout', 'POST', {}) } catch (e) {}
+    clearApiCache()
+    try { sessionStorage.removeItem('ops_boot_snap_v1') } catch (e) {}
     saveToken(null)
     setToken(null); setData(null)
   }
@@ -135,29 +144,43 @@ export default function App() {
   )
 
   const boss = data.me.boss
-  const navDefs = NAV.map(n => ({ ...n, label: n.label(data) }))
+  const navDefs = NAV.map(n => ({ ...n, label: n.label(data), Icon: n.icon(data) }))
+  const validView = navDefs.some(n => n.id === view)
 
   return (
     <MotionConfig reducedMotion="user">
     <div className="min-h-dvh flex">
       {netBanner && <div className="fixed top-0 inset-x-0 z-50 bg-warning text-white text-[13px] px-4 py-2">网络已断开；已填写的内容保存在本机，恢复后自动同步。</div>}
-      {/* 侧栏 */}
-      <aside className="hidden md:flex flex-col w-[228px] fixed inset-y-0 bg-[#fbf9f5] border-r border-line px-6 py-8">
-        <div className="flex items-center gap-3">
-          <div className="w-[41px] h-[41px] rounded-xl grid place-items-center bg-gradient-to-br from-[#c2610a] to-[#92400e] text-white text-2xl font-extrabold shadow-[0_4px_14px_rgba(180,83,9,.4)]">叁</div>
-          <div><b className="font-extrabold text-ink">三店运营</b><small className="block text-xs tracking-widest text-muted mt-1">运营工作台</small></div>
+      {/* 侧栏：展秋运营 · 毛玻璃 + 弹簧滑动选中胶囊 + Lucide 图标 */}
+      <aside className="hidden md:flex flex-col w-[232px] fixed inset-y-0 glass-sidebar px-5 py-7 z-30">
+        <div className="flex items-center gap-3 px-1">
+          <div className="w-[40px] h-[40px] rounded-xl grid place-items-center bg-gradient-to-br from-[#f59e0b] to-[#c2410c] text-white text-2xl font-extrabold shadow-[0_6px_18px_rgba(194,65,12,.35)]">秋</div>
+          <div><b className="font-extrabold text-ink">展秋运营</b><small className="block text-xs tracking-widest text-muted mt-0.5">多店协同工作台</small></div>
         </div>
-        <nav className="grid gap-2 mt-11">
-          {navDefs.map(n => (
-            <button key={n.id} onClick={() => setView(n.id)} aria-current={view === n.id || undefined}
-              className={'text-left px-4 py-3 rounded-[10px] font-semibold text-[14px] transition-colors duration-200 ' + (view === n.id ? 'bg-accent-bg text-accent-ink nav-active' : 'text-ink-2 hover:bg-[#f3ede3] hover:text-ink')}>
-              {n.label}
-            </button>
-          ))}
+        <nav className="grid gap-1.5 mt-9">
+          {navDefs.map(n => {
+            const active = view === n.id
+            const Icon = n.Icon
+            return (
+              <button key={n.id} onClick={() => setView(n.id)} aria-current={active || undefined}
+                className={'relative flex items-center gap-2.5 text-left px-3.5 py-2.5 rounded-[12px] font-semibold text-[14px] transition-all duration-200 hover:translate-x-0.5 ' + (active ? 'text-accent-ink' : 'text-ink-2 hover:bg-white/60 hover:text-ink')}>
+                {active && (
+                  <motion.span layoutId="sidebar-active-pill"
+                    transition={{ type: 'spring', stiffness: 380, damping: 30 }}
+                    className="absolute inset-0 rounded-[12px] bg-gradient-to-r from-[#fef0d9] to-[#fdf4e5] border border-[#f3d9ae]/80 shadow-[0_4px_14px_-4px_rgba(180,83,9,.22)]"
+                    style={{ zIndex: 0 }} />
+                )}
+                <Icon className="w-4 h-4 relative z-10 shrink-0" />
+                <span className="relative z-10">{n.label}</span>
+              </button>
+            )
+          })}
         </nav>
-        <div className="mt-auto pt-5 border-t border-line grid gap-2">
+        <div className="mt-auto pt-5 border-t border-line grid gap-2 px-1">
           <span className="text-sm font-semibold text-ink">{data.me.username} · {boss ? '老板' : '员工'}</span>
-          <button onClick={logout} className="text-left text-sm text-ink-2 bg-transparent border-0">退出登录</button>
+          <button onClick={logout} className="inline-flex items-center gap-1.5 text-left text-sm text-ink-2 hover:text-danger bg-transparent border-0 transition-colors">
+            <LogOut className="w-3.5 h-3.5" />退出登录
+          </button>
         </div>
       </aside>
       {/* 主区 */}
@@ -165,15 +188,20 @@ export default function App() {
         <header className="flex justify-between items-center gap-4 mb-5">
           <div>
             <span className="eyebrow">{boss ? '老板视角 · 待办与决策' : '员工视角 · 当前任务'}</span>
-            <h1 className="text-[28px] font-extrabold tracking-tight mt-1">{navDefs.find(n => n.id === view)?.label}</h1>
+            <h1 className="text-[28px] font-extrabold tracking-tight mt-1">{navDefs.find(n => n.id === view)?.label || '页面不存在'}</h1>
           </div>
           <div className="flex items-center gap-2">
-            <button className="btn text-sm" onClick={() => { setView('messages') }}>消息 <b className="ml-1 px-2 py-0.5 rounded-md bg-accent text-white text-xs">{data.notifications.filter(n => n.confirmed_at === null).length}</b></button>
-            <button className="btn text-sm" onClick={() => refresh(true)}>刷新</button>
+            <button className="btn text-sm" onClick={() => { setView('messages') }}>
+              <Bell className="w-4 h-4 text-accent-ink" />消息
+              <b className="ml-0.5 px-2 py-0.5 rounded-full bg-accent text-white text-xs tabular-nums">{data.notifications.filter(n => n.confirmed_at === null).length}</b>
+            </button>
+            <button className="btn text-sm" onClick={() => refresh(true)} disabled={refreshing}>
+              <RefreshCw className={'w-4 h-4 ' + (refreshing ? 'animate-spin text-accent-ink' : '')} />刷新
+            </button>
           </div>
         </header>
-        <AnimatePresence mode="wait">
-          <motion.main key={view} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.22, ease: 'easeOut' }}>
+        <AnimatePresence initial={false}>
+          <motion.main key={view} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.15, ease: [0.22, 1, 0.36, 1] }}>
             {view === 'home' && (boss
               ? <BossHome data={data} refresh={refresh} openRequest={openRequest} showToast={showToast} />
               : <EmployeeHome data={data} refresh={refresh} showToast={showToast} />)}
@@ -184,18 +212,26 @@ export default function App() {
             {view === 'selection' && <Selection data={data} refresh={refresh} showToast={showToast} />}
             {view === 'business' && <Business data={data} refresh={refresh} showToast={showToast} />}
             {view === 'settings' && <Settings data={data} refresh={refresh} showToast={showToast} />}
+            {!validView && <StatusErrorPage code="404" onHome={() => setView('home')} onRetry={() => refresh(true)} />}
           </motion.main>
         </AnimatePresence>
         <footer className="text-xs text-muted mt-8 leading-relaxed">仅同步工作台任务状态，不监控抖店或拍单软件中的真实点击。任务数量不代表经营收益。</footer>
       </div>
       {/* 手机底部导航：常用三项随角色变化，全部视图经「更多」面板可达 */}
-      <nav className="md:hidden fixed bottom-0 inset-x-0 z-40 flex justify-around gap-1 px-2 pt-2 pb-[max(12px,env(safe-area-inset-bottom))] bg-[#fbf9f5f2] backdrop-blur border-t border-line">
-        {navDefs.filter(n => ['home', 'messages', boss ? 'business' : 'selection'].includes(n.id)).map(n => (
-          <button key={n.id} onClick={() => setView(n.id)} className={'flex-1 py-2 text-xs rounded-lg min-h-[48px] ' + (view === n.id ? 'bg-accent-bg text-accent-ink font-bold' : 'text-muted')}>
-            {n.label}
-          </button>
-        ))}
-        <button onClick={() => setMoreOpen(true)} className={'flex-1 py-2 text-xs rounded-lg min-h-[48px] ' + (moreOpen || !['home', 'messages', 'business', 'selection'].includes(view) ? 'bg-accent-bg text-accent-ink font-bold' : 'text-muted')}>更多</button>
+      <nav className="md:hidden fixed bottom-0 inset-x-0 z-40 flex justify-around gap-1 px-2 pt-1.5 pb-[max(10px,env(safe-area-inset-bottom))] glass-bottom-nav">
+        {navDefs.filter(n => ['home', 'messages', boss ? 'business' : 'selection'].includes(n.id)).map(n => {
+          const Icon = n.Icon
+          return (
+            <button key={n.id} onClick={() => setView(n.id)} className={'flex-1 py-1.5 text-[11px] rounded-xl min-h-[48px] flex flex-col items-center justify-center gap-0.5 transition-colors ' + (view === n.id ? 'bg-accent-bg text-accent-ink font-bold' : 'text-muted')}>
+              <Icon className="w-4 h-4" />
+              <span>{n.label}</span>
+            </button>
+          )
+        })}
+        <button onClick={() => setMoreOpen(true)} className={'flex-1 py-1.5 text-[11px] rounded-xl min-h-[48px] flex flex-col items-center justify-center gap-0.5 transition-colors ' + (moreOpen || !['home', 'messages', 'business', 'selection'].includes(view) ? 'bg-accent-bg text-accent-ink font-bold' : 'text-muted')}>
+          <MoreHorizontal className="w-4 h-4" />
+          <span>更多</span>
+        </button>
       </nav>
       <AnimatePresence>
         {moreOpen && (
