@@ -421,11 +421,21 @@ class Selection:
   params=() if boss else (user['id'],)
   batches=[]
   expired_ids={e['batch_id'] for e in db.execute("SELECT batch_id FROM selection_events WHERE action='expire' AND batch_id IS NOT NULL")}
+  raw_batches=[]
   for r in db.execute('SELECT b.* FROM selection_batches b'+scope+' ORDER BY b.created DESC LIMIT 100',params):
    if not boss and r['shop_id'] is not None:
     try:self.ops.business.shop(db,r['shop_id'],user['id'],False)
     except self.ops.Error:continue
-   b=dict(r);b['expired']=r['id'] in expired_ids;b['items']=[dict(x) for x in db.execute('SELECT i.id,i.url,i.title,i.price_cents,i.price_max_cents,i.sku_json,i.meta_json,i.restricted_json,i.source FROM selection_items i JOIN selection_batch_items bi ON bi.item_id=i.id WHERE bi.batch_id=? ORDER BY i.created,i.id',(b['id'],))];batches.append(b)
+   b=dict(r);b['expired']=r['id'] in expired_ids;b['items']=[];raw_batches.append(b)
+  if raw_batches:
+   bids=[b['id'] for b in raw_batches]
+   ph=','.join('?' for _ in bids)
+   by_batch={}
+   for x in db.execute('SELECT bi.batch_id,i.id,i.url,i.title,i.price_cents,i.price_max_cents,i.sku_json,i.meta_json,i.restricted_json,i.source FROM selection_items i JOIN selection_batch_items bi ON bi.item_id=i.id WHERE bi.batch_id IN ('+ph+') ORDER BY i.created,i.id',bids):
+    d=dict(x);bid_k=d.pop('batch_id');by_batch.setdefault(bid_k,[]).append(d)
+   for b in raw_batches:
+    b['items']=by_batch.get(b['id'],[])
+  batches=raw_batches
   avail="SELECT count(*) FROM selection_items i WHERE i.available=1 AND COALESCE(i.restricted_json,'')='' AND NOT EXISTS(SELECT 1 FROM selection_batch_items bi WHERE bi.item_id=i.id AND bi.active=1)"
   if boss:
    available=db.execute(avail).fetchone()[0]
@@ -486,35 +496,51 @@ class Selection:
   uid=user['id'];now=self.ops.clock();parts=path.strip('/').split('/')
   if path=='/selection/submit':
    raw=value.get('text');self.ops.require(isinstance(raw,str) and 0<len(raw.strip())<=30000,'请粘贴不超过30000字的选品内容')
-   hits=self.brand_hits(db,raw)
    sid=str(uuid.uuid4())
    total_urls=len(re.findall(r'https?://[^\s<>"\'，。；、）]+',raw))
-   flag=json.dumps(hits,ensure_ascii=False) if hits else ''
-   if hits:
+   urls=self.urls(raw)
+   if value.get('decline_restricted'):
+    hits=self.brand_hits(db,raw)
+    flag=json.dumps(hits,ensure_ascii=False) if hits else ''
     names='、'.join(h['brand'] for h in hits[:3])+('等' if len(hits)>3 else '')
-    if value.get('decline_restricted'):
-     db.execute('INSERT INTO selection_skips(id,actor,raw,matched,created) VALUES(?,?,?,?,?)',(sid,uid,raw,flag,now))
-     return {'skipped':True,'added':0,'duplicates':0,'ignored_links':total_urls,'restricted':hits,'restricted_count':len(hits),'message':'已按你的选择跳过（'+names+'），未入库；已记录'}
-    db.execute('INSERT INTO selection_overrides(id,actor,raw,matched,created) VALUES(?,?,?,?,?)',(sid,uid,raw,flag,now))
-   urls=self.urls(raw);db.execute('INSERT INTO selection_submissions(id,actor,raw,created,recognized) VALUES(?,?,?,?,?)',(sid,uid,raw,now,int(bool(urls))));added=duplicates=0
-   reusable=[]
-   for url in urls:
-    changed=db.execute('INSERT OR IGNORE INTO selection_items(id,url,submission_id,created) VALUES(?,?,?,?)',(str(uuid.uuid4()),url,sid,now)).rowcount
+    db.execute('INSERT INTO selection_skips(id,actor,raw,matched,created) VALUES(?,?,?,?,?)',(sid,uid,raw,flag,now))
+    return {'skipped':True,'added':0,'duplicates':0,'ignored_links':total_urls,'restricted':hits,'restricted_count':len(hits),'message':'已按你的选择跳过（'+names+'），未入库；已记录'}
+   # 逐条切分每条链接对应的文案片段，避免多条同贴时 1 条限售连坐锁死其余正常商品
+   lines=raw.splitlines()
+   def segment_for(idx, url):
+    if len(urls)<=1:return raw
+    for ln in lines:
+     if url in ln:
+      if len(self.urls(ln))==1:return ln
+      pos=ln.find(url)
+      nxt=re.search(r'https?://',ln[pos+len(url):])
+      return ln[pos:pos+len(url)+(nxt.start() if nxt else len(ln))]
+    return self.title_for(raw,url)
+   db.execute('INSERT INTO selection_submissions(id,actor,raw,created,recognized) VALUES(?,?,?,?,?)',(sid,uid,raw,now,int(bool(urls))));added=duplicates=0
+   reusable=[];all_hits=[];flagged_items=0
+   for idx,url in enumerate(urls):
+    seg=segment_for(idx,url)
+    init_title=self.title_for(raw,url)
+    item_hits=self.brand_hits(db,seg)
+    item_flag=json.dumps(item_hits,ensure_ascii=False) if item_hits else ''
+    if item_hits:
+     flagged_items+=1
+     for h in item_hits:
+      if not any(x['brand']==h['brand'] for x in all_hits):all_hits.append(h)
+    changed=db.execute('INSERT OR IGNORE INTO selection_items(id,url,submission_id,created,title,restricted_json) VALUES(?,?,?,?,?,?)',(str(uuid.uuid4()),url,sid,now,init_title,item_flag)).rowcount
     added+=changed;duplicates+=1-changed
     item=db.execute('SELECT id FROM selection_items WHERE url=?',(url,)).fetchone()
     db.execute('INSERT OR IGNORE INTO selection_submission_items VALUES(?,?)',(sid,item['id']))
-    if not changed and not any(x['id']==item['id'] for x in reusable):
-     ready=db.execute('SELECT 1 FROM selection_batch_items i JOIN selection_batches b ON b.id=i.batch_id WHERE i.item_id=? AND i.active=1 AND b.copied IS NOT NULL AND b.shop_id IS NOT NULL AND b.cancelled IS NULL',(item['id'],)).fetchone()
+    if not changed and not boss and not any(x['id']==item['id'] for x in reusable):
+     ready=db.execute('SELECT 1 FROM selection_batch_items i JOIN selection_batches b ON b.id=i.batch_id WHERE i.item_id=? AND i.active=1 AND b.employee_id=? AND b.copied IS NOT NULL AND b.shop_id IS NOT NULL AND b.cancelled IS NULL',(item['id'],uid)).fetchone()
      if ready:reusable.append({'id':item['id'],'url':url})
-   total_urls=len(re.findall(r'https?://[^\s<>"\'，。；、）]+',raw));ignored=max(0,total_urls-len(urls))
+   ignored=max(0,total_urls-len(urls))
    self.event(db,None,uid,'submit',{'submission_id':sid,'added':added,'duplicates':duplicates,'ignored_links':ignored,'unrecognized':not bool(urls)})
    fresh=[r['id'] for r in db.execute('SELECT i.id FROM selection_items i WHERE i.submission_id=?',(sid,))]
    self.enrich_async(fresh)
-   if hits:
-    db.execute('UPDATE selection_items SET restricted_json=? WHERE submission_id=?',(flag,sid))
-   note=('；命中品牌限售 '+str(len(hits))+' 个，已放入待确认') if hits else ''
+   note=('；其中 '+str(flagged_items)+' 条命中品牌限售，已放入待确认面板') if flagged_items else ''
    return {'added':added,'duplicates':duplicates,'ignored_links':ignored,'unrecognized':not bool(urls),'reusable':reusable,
-           'restricted':hits,'restricted_count':len(hits),
+           'restricted':all_hits,'restricted_count':flagged_items,
            'message':'已保存分享内容'+note+'；不能识别的内容保留待核验'}
   if path=='/selection/reuse-item':
    self.ops.require(not boss,'请使用员工账号操作',403);item=value.get('item_id')
@@ -564,12 +590,14 @@ class Selection:
    return {'message':'已归属该设备上传的选品'}
   if path=='/selection/clear-flag':
    item=value.get('item_id');self.ops.require(isinstance(item,str),'缺少商品编号',400)
-   row=db.execute('SELECT s.actor FROM selection_items i JOIN selection_submissions s ON s.id=i.submission_id WHERE i.id=?',(item,)).fetchone()
+   row=db.execute('SELECT i.restricted_json,i.title,i.url,s.actor FROM selection_items i JOIN selection_submissions s ON s.id=i.submission_id WHERE i.id=?',(item,)).fetchone()
    self.ops.require(row is not None,'商品不存在',404)
    owners={uid}|set(self.ops.base.config['supervisor_ids'])
    self.ops.require(boss or row['actor'] in owners,'只能确认自己收集的品',403)
+   if row['restricted_json']:
+    db.execute('INSERT INTO selection_overrides(id,actor,raw,matched,created) VALUES(?,?,?,?,?)',(str(uuid.uuid4()),str(uid),(row['title'] or row['url'] or '')[:200],row['restricted_json'],now))
    db.execute("UPDATE selection_items SET restricted_json='' WHERE id=?",(item,))
-   return {'message':'已标记为可售'}
+   return {'message':'已标记为可售并放进选品库'}
   if path=='/selection/flag-decline':
    item=value.get('item_id');self.ops.require(isinstance(item,str),'缺少商品编号',400)
    row=db.execute('SELECT i.restricted_json,i.url,s.raw,s.actor FROM selection_items i JOIN selection_submissions s ON s.id=i.submission_id WHERE i.id=?',(item,)).fetchone()
@@ -602,7 +630,7 @@ class Selection:
     if row['copied'] is None:db.execute('UPDATE selection_batches SET copied=? WHERE id=?',(now,bid));self.event(db,bid,uid,'copied')
     return {'message':'已记录复制；不代表实际成功上架'}
    if action=='shop':
-    self.ops.require(not boss,'请使用员工账号操作',403);self.ops.require(row['copied'] is not None,'请先复制链接',409)
+    self.ops.require(not boss,'请使用员工账号操作',403)
     sid=value.get('shop_id');self.ops.business.shop(db,sid,uid,False,True)
     db.execute('UPDATE selection_batches SET shop_id=?,confirmed=? WHERE id=?',(sid,now,bid));self.event(db,bid,uid,'shop',{'before':row['shop_id'],'after':sid})
     return {'message':'已确认目标店铺；不代表实际成功上架'}

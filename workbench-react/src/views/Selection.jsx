@@ -47,7 +47,7 @@ export default function Selection({ data, refresh, showToast }) {
       setText('')
       showToast(typeof r.added === 'number' && typeof r.duplicates === 'number' && typeof r.ignored_links === 'number'
         ? ('新增 ' + r.added + ' 条，重复 ' + r.duplicates + ' 条，忽略非抖音或无效链接 ' + r.ignored_links + ' 条'
-          + (r.unrecognized ? '；内容待识别' : '') + (r.restricted_count ? '；命中品牌限售 ' + r.restricted_count + ' 条，未入库已记录' : ''))
+          + (r.unrecognized ? '；内容待识别' : '') + (r.restricted_count ? '；其中 ' + r.restricted_count + ' 条命中限售，已放入待确认面板' : ''))
         : (r.message || '已保存'))
       await load()
       if (r.reusable?.length) setModal({ type: 'reusable', items: r.reusable })
@@ -98,7 +98,7 @@ export default function Selection({ data, refresh, showToast }) {
   const available = sel?.available ?? 0
   const batches = sel?.batches || []
   const nowSec = data.server_time || Date.now() / 1000
-  const isPending = x => !x.cancelled && !x.listed && (nowSec - x.created) < 86400
+  const isPending = x => !x.cancelled && !x.listed
   const openBatches = batches.filter(isPending)
   const hist = batches.filter(b => !b.cancelled && (boss || b.shop_id))
 
@@ -128,6 +128,24 @@ export default function Selection({ data, refresh, showToast }) {
           <p className="text-[13px] text-ink-2 mt-1">累计新增 {sel.totals.collected} 条 · 有效领取 {sel.totals.claimed} 条 · 已记录上架 {sel.totals.listed || 0} 条 · 批次 {sel.totals.batches}</p>
         )}
         {sel?.totals && <StatsPanel sel={sel} data={data} person={person} />}
+        {boss && sel && (sel.shops || []).length > 0 && (
+          <details className="mt-2">
+            <summary className="text-accent-ink text-[13px] cursor-pointer">已采集店铺汇总（{sel.shops.length} 家）</summary>
+            <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+              {sel.shops.map(sp => (
+                <div key={sp.shop_name} className="bg-surface-2 border border-line rounded-xl px-3 py-2 text-[13px]">
+                  <b className="text-ink block truncate">{sp.shop_name}</b>
+                  <span className="text-muted text-xs">已采 {sp.items} 条 · 最近 {dt(sp.last)}</span>
+                </div>
+              ))}
+            </div>
+          </details>
+        )}
+        {boss && sel && ((sel.ips || []).length > 0 || (sel.devices || []).length > 0) && (
+          <CollectorAssignPanel sel={sel} data={data} onAssign={async (endpoint, payload) => {
+            await act(() => post(endpoint, payload, data.me.id), '已更新采集归属')
+          }} />
+        )}
         {sel && (sel.pending || []).length > 0 && (
           <details className="mt-3">
             <summary className="text-accent-ink text-[13px] cursor-pointer">待识别内容 {sel.pending.length} 条</summary>
@@ -294,7 +312,7 @@ function Batch({ b, first, boss, copyOne, copyBatch, reuseItem, clearFlag, openM
               <div className="flex gap-2 flex-wrap mt-3">
                 <button className="btn text-sm" onClick={() => copyBatch(b)}>复制本批链接</button>
                 {b.copied && <>
-                  {b.shop_id && !b.listed && first && fresh && <button className="btn-primary text-sm" onClick={() => openModal({ type: 'listed', batchId: b.id })}>这批已上架</button>}
+                  {b.shop_id && !b.listed && <button className="btn-primary text-sm" onClick={() => openModal({ type: 'listed', batchId: b.id })}>这批已上架</button>}
                   <button className="btn text-sm" onClick={() => openModal({ type: 'shop', batchId: b.id })}>确认或更正店铺</button>
                   <button className="btn text-sm text-danger" onClick={() => openModal({ type: 'cancel', batchId: b.id })}>退回未使用批次</button>
                 </>}
@@ -499,5 +517,44 @@ function ListedModal({ showToast, onClose, onConfirm }) {
         <button className="btn-primary text-sm" onClick={onConfirm}>确认这批已上架</button>
       </div>
     </ModalShell>
+  )
+}
+
+/* ── 老板视角：采集手机 IP 与设备归属管理 ── */
+function CollectorAssignPanel({ sel, data, onAssign }) {
+  const options = [{ id: data.me.id, name: '老板（本人）' }, ...(data.employees || [])]
+  const cls = 'border border-line-strong rounded-[8px] px-2 py-1 text-xs bg-white'
+  return (
+    <details className="mt-2">
+      <summary className="text-accent-ink text-[13px] cursor-pointer">
+        采集设备与手机归属管理（设备 {(sel.devices || []).length} · IP {(sel.ips || []).length}）
+      </summary>
+      <div className="mt-2 space-y-2">
+        {(sel.devices || []).map(d => (
+          <div key={d.key} className="flex flex-wrap items-center justify-between gap-2 bg-surface-2 border border-line rounded-xl px-3 py-2 text-xs">
+            <div>
+              <b className="text-ink">{d.device || '未命名设备'}</b>
+              <span className="text-muted ml-2">已传 {d.items} 条 · 最近 {dt(d.last_seen)}</span>
+            </div>
+            <select value={d.employee_id || ''} onChange={e => e.target.value && onAssign('/selection/assign-device', { key: d.key, employee_id: Number(e.target.value) })} className={cls}>
+              <option value="">未归属（默认记老板）</option>
+              {options.map(o => <option key={o.id} value={o.id}>{o.name || o.username}</option>)}
+            </select>
+          </div>
+        ))}
+        {(sel.ips || []).map(ip => (
+          <div key={ip.ip} className="flex flex-wrap items-center justify-between gap-2 bg-surface-2 border border-line rounded-xl px-3 py-2 text-xs">
+            <div>
+              <b className="text-ink">手机 IP：{ip.ip}</b>
+              <span className="text-muted ml-2">最近 {dt(ip.last_seen)}</span>
+            </div>
+            <select value={ip.employee_id || ''} onChange={e => e.target.value && onAssign('/selection/assign-ip', { ip: ip.ip, employee_id: Number(e.target.value) })} className={cls}>
+              <option value="">未归属</option>
+              {options.map(o => <option key={o.id} value={o.id}>{o.name || o.username}</option>)}
+            </select>
+          </div>
+        ))}
+      </div>
+    </details>
   )
 }
