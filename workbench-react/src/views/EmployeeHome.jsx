@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
+import { Pause, HelpCircle } from 'lucide-react'
 import { names, dt } from '../lib/format.js'
 import { post } from '../lib/api.js'
 import { localDailyDraft } from '../lib/drafts.js'
@@ -57,7 +58,7 @@ export default function EmployeeHome({ data, refresh, showToast }) {
           style={{ background: 'linear-gradient(135deg,#fff7ec,#fdf1e0 60%,#fdecd4)', boxShadow: 'var(--shadow-soft, 0 8px 24px rgba(93,64,28,.07))' }}>
           <div className="flex items-center justify-between">
             <span className="eyebrow">当前任务</span>
-            <span className="badge bg-white border-[#f3d9ae] text-accent-deep tabular-nums">工作台计时进行中</span>
+            <span className="badge bg-white border-[#f3d9ae] text-accent-deep tabular-nums"><span className="inline-flex items-center gap-1.5"><span className="pulse-dot" />工作台计时进行中</span></span>
           </div>
           <h2 className="text-[34px] font-extrabold tracking-tight leading-tight mt-2 text-ink">{current.title}</h2>
           <div className="flex flex-wrap gap-2 mt-3">
@@ -73,8 +74,8 @@ export default function EmployeeHome({ data, refresh, showToast }) {
           )}
           <div className="actions flex gap-3 mt-5 flex-wrap">
             <button className="btn-primary" onClick={() => setModal({ type: 'submit', task: current })}>填写结果并提交</button>
-            <button className="btn" onClick={() => setModal({ type: 'pause', task: current })}>⏸ 暂缓</button>
-            <button className="btn" onClick={() => setModal({ type: current.daily?.kind === 3 ? 'exception' : 'problem', task: current })}>◇ 遇到问题</button>
+            <button className="btn" onClick={() => setModal({ type: 'pause', task: current })}><Pause className="w-4 h-4" />暂缓</button>
+            <button className="btn" onClick={() => setModal({ type: current.daily?.kind === 3 ? 'exception' : 'problem', task: current })}><HelpCircle className="w-4 h-4" />遇到问题</button>
           </div>
           <p className="source-note mt-3">填写结果后提交，等待老板验收；提交后系统会安排下一项。</p>
         </div>

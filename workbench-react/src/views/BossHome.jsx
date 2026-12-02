@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
+import { AlertTriangle, Inbox, Clock, Bell, Plus } from 'lucide-react'
 import { names, cash, dt, duration } from '../lib/format.js'
 import { RollingNumber, SpotlightCard } from '../components/ui/patterns.jsx'
 import { api, post } from '../lib/api.js'
@@ -44,10 +45,10 @@ export default function BossHome({ data, refresh, openRequest, showToast }) {
   }
 
   const stats = [
-    { label: '紧急售后/求助', num: summaryUrgent, danger: summaryUrgent > 0, jump: summaryUrgent ? data.requests.find(r => r.status === 'pending' && r.urgent) : null },
-    { label: '待处理事项', num: summaryPending, danger: false, jump: null },
-    { label: '逾期售后案件', num: summaryOverdue, danger: summaryOverdue > 0, jump: null },
-    { label: '未读消息', num: summaryUnread, danger: false, jump: null }
+    { label: '紧急售后/求助', num: summaryUrgent, danger: summaryUrgent > 0, Icon: AlertTriangle, jump: summaryUrgent ? data.requests.find(r => r.status === 'pending' && r.urgent) : null },
+    { label: '待处理事项', num: summaryPending, danger: false, Icon: Inbox, jump: null },
+    { label: '逾期售后案件', num: summaryOverdue, danger: summaryOverdue > 0, Icon: Clock, jump: null },
+    { label: '未读消息', num: summaryUnread, danger: false, Icon: Bell, jump: null }
   ]
 
   const kpiVariants = { hidden: { opacity: 0, y: 16 }, show: { opacity: 1, y: 0, transition: { duration: 0.4, ease: [0.16, 1, 0.3, 1] } } }
@@ -56,17 +57,24 @@ export default function BossHome({ data, refresh, openRequest, showToast }) {
     <div>
       <div className="section-head flex justify-between items-center mb-5">
         <h2 className="text-xl font-extrabold before:content-['▍'] before:text-accent before:mr-1.5">待处理和派单</h2>
-        <button className="btn-primary" onClick={() => openRequest({ dispatch: true })}>派发临时任务</button>
+        <button className="btn-primary" onClick={() => openRequest({ dispatch: true })}><Plus className="w-4 h-4" />派发临时任务</button>
       </div>
       {/* KPI 峰 */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
         {stats.map((s, i) => (
           <motion.div key={s.label} variants={kpiVariants} initial="hidden" animate="show" transition={{ delay: i * 0.08 }}
             style={s.danger ? { borderLeft: '4px solid var(--danger)' } : null}>
-            <SpotlightCard className={s.danger ? 'bg-gradient-to-br from-[#fff0ef] to-white border-danger/40' : ''}>
-              <small className="text-xs font-bold" style={{ color: s.danger ? '#b42318' : 'var(--muted)' }}>{s.label}</small>
-              <RollingNumber value={s.num} className={"block font-extrabold tracking-tight"} />
-              {s.jump && s.num > 0 && <span className="kpi-go text-xs font-bold text-accent-ink">查看 ›</span>}
+            <SpotlightCard className={'kpi-card ' + (s.danger ? 'bg-gradient-to-br from-[#fff0ef]/90 to-white/90 border-danger/40' : '')}>
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <small className="text-xs font-bold" style={{ color: s.danger ? '#b42318' : 'var(--muted)' }}>{s.label}</small>
+                  <RollingNumber value={s.num} className={"block font-extrabold tracking-tight mt-1"} />
+                  {s.jump && s.num > 0 && <span className="kpi-go text-xs font-bold text-accent-ink">查看 ›</span>}
+                </div>
+                <span className={'w-9 h-9 rounded-xl grid place-items-center shrink-0 ' + (s.danger ? 'bg-danger-bg text-danger' : 'bg-accent-bg text-accent-ink')}>
+                  <s.Icon className="w-4 h-4" />
+                </span>
+              </div>
             </SpotlightCard>
           </motion.div>
         ))}
