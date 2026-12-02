@@ -68,7 +68,7 @@ class SecurityAndPerfTests(unittest.TestCase):
         gateway.app_dist = self.tmp_path / 'app' / 'dist-v2'
 
         self.policy = FakePolicy(self.tmp_path / 'runtime' / 'ops.db')
-        self.ops = Operations(self.policy, FakeError, threading.RLock(), lambda: 1730000000.0)
+        self.ops = Operations(self.policy, gateway.Denied, threading.RLock(), lambda: 1730000000.0)
         self.server = gateway.ThreadingHTTPServer(('127.0.0.1', 0), gateway.Handler)
         self.server.policy = self.policy
         self.server.operations = self.ops
@@ -114,7 +114,7 @@ class SecurityAndPerfTests(unittest.TestCase):
             self.assertEqual(st, 403, f'{method} {path} should return 403 without auth')
 
         # Employee token also denied for boss/collector-only store-queue
-        st, _, _ = self.request('GET', '/store-queue', headers={'Authorization': 'Bearer emp-token'})
+        st, _, _ = self.request('GET', '/store-queue', headers={'Authorization': 'Bearer emp-token', 'Idempotency-Key': 'sel-test-' + str(time.time_ns())})
         self.assertEqual(st, 403)
 
         # Valid collector token or boss token succeeds
@@ -312,6 +312,64 @@ class SecurityAndPerfTests(unittest.TestCase):
         self.assertEqual(len(p2['items']), 20)
         self.assertNotEqual(p1['items'][0]['id'], p2['items'][0]['id'])
         print(f"\n[PAGINATION] bootstrap tasks={len(boot['tasks'])}/125 | page1={len(p1['items'])} total={p1['total']} Server-Timing={hdr1.get('Server-Timing')}")
+
+
+    def test_selection_logic_fixes_and_n_plus_one(self):
+        with self.ops.db() as db:
+            db.execute("INSERT OR IGNORE INTO brand_restrictions VALUES('测试禁售牌','禁售','')")
+            sid_real = db.execute('SELECT id FROM shops LIMIT 1').fetchone()[0]
+            db.execute('UPDATE shop_profiles SET employee_id=2, enabled=1 WHERE shop_id=?', (sid_real,))
+        text = (
+            "https://v.douyin.com/bad111/ 测试禁售牌高端礼盒装\n"
+            "https://v.douyin.com/good222/ 普通手工冻干草莓脆"
+        )
+        st, _, raw = self.request('POST', '/api/v1/ops/selection/submit', {'text': text},
+                                  headers={'Authorization': 'Bearer emp-token', 'Idempotency-Key': 'sel-test-' + str(time.time_ns())})
+        self.assertEqual(st, 200)
+        res = json.loads(raw)
+        self.assertEqual(res['added'], 2)
+        self.assertEqual(res['restricted_count'], 1)
+        with self.ops.db() as db:
+            ov_count = db.execute("SELECT COUNT(*) FROM selection_overrides").fetchone()[0]
+            good_row = db.execute("SELECT title, restricted_json FROM selection_items WHERE url='https://v.douyin.com/good222/'").fetchone()
+            bad_row = db.execute("SELECT id, restricted_json FROM selection_items WHERE url='https://v.douyin.com/bad111/'").fetchone()
+        self.assertEqual(ov_count, 0)
+        self.assertEqual(good_row['restricted_json'], '')
+        self.assertIn('普通手工冻干草莓脆', good_row['title'])
+        self.assertIn('测试禁售牌', bad_row['restricted_json'])
+
+        st_c, _, raw_c = self.request('POST', '/api/v1/ops/selection/claim', {},
+                                      headers={'Authorization': 'Bearer emp-token', 'Idempotency-Key': 'sel-test-' + str(time.time_ns())})
+        self.assertEqual(st_c, 200)
+        bid = json.loads(raw_c)['id']
+        self.assertEqual(json.loads(raw_c)['count'], 1)
+
+        st_s, _, _ = self.request('POST', f'/api/v1/ops/selection/{bid}/shop', {'shop_id': sid_real},
+                                  headers={'Authorization': 'Bearer emp-token', 'Idempotency-Key': 'sel-test-' + str(time.time_ns())})
+        self.assertEqual(st_s, 200)
+
+        st_cl, _, _ = self.request('POST', '/api/v1/ops/selection/clear-flag', {'item_id': bad_row['id']},
+                                   headers={'Authorization': 'Bearer emp-token', 'Idempotency-Key': 'sel-test-' + str(time.time_ns())})
+        self.assertEqual(st_cl, 200)
+        with self.ops.db() as db:
+            ov_count2 = db.execute("SELECT COUNT(*) FROM selection_overrides").fetchone()[0]
+        self.assertEqual(ov_count2, 1)
+
+        now = 1730000000.0
+        with self.ops.db() as db:
+            for i in range(40):
+                b_id = f'batch-perf-{i}'
+                db.execute("INSERT INTO selection_batches(id,employee_id,created) VALUES(?,2,?)", (b_id, now - i * 10))
+        q_cnt = 0
+        def trace_cb(_sql):
+            nonlocal q_cnt
+            q_cnt += 1
+        with self.ops.db() as db:
+            db.set_trace_callback(trace_cb)
+            self.ops.selection.get(db, {'id': 1, 'username': 'boss'}, True)
+            db.set_trace_callback(None)
+        print(f'\n[SELECTION PERF] 40+ batches Selection.get() executed only {q_cnt} SQL queries.')
+        self.assertLess(q_cnt, 35)
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)
