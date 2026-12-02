@@ -271,5 +271,47 @@ class SecurityAndPerfTests(unittest.TestCase):
 
         print(f'\n[LATENCY] 200-task bootstrap: cold={cold_ms:.1f}ms | warm_gzip={warm_ms:.1f}ms | etag_304={etag_ms:.1f}ms')
 
+
+    def test_tasks_pagination_and_slim_bootstrap(self):
+        now = 1730000000.0
+        old_ts = now - 10 * 86400
+        with self.ops.db() as db:
+            for i in range(120):
+                db.execute(
+                    "INSERT INTO tasks(id,title,instructions,employee_id,shop_ids,urgent,status,created,eligible_at,source) "
+                    "VALUES(?,?,?,?,?,'0','completed',?,?,'manual')",
+                    (f'old-done-{i}', f'历史完成任务 {i}', '说明', 2, '["s1"]', old_ts - i * 60, old_ts - i * 60)
+                )
+            for i in range(5):
+                db.execute(
+                    "INSERT INTO tasks(id,title,instructions,employee_id,shop_ids,urgent,status,created,eligible_at,source) "
+                    "VALUES(?,?,?,?,?,'0','queued',?,?,'manual')",
+                    (f'open-{i}', f'当前待办 {i}', '说明', 2, '["s1"]', now - i * 60, now - i * 60)
+                )
+        st, _, raw = self.request('GET', '/api/v1/ops/bootstrap', headers={'Authorization': 'Bearer boss-token'})
+        self.assertEqual(st, 200)
+        boot = json.loads(raw)
+        # Old completed tasks (>3 days) must NOT bloat bootstrap!
+        self.assertEqual(len(boot['tasks']), 5)
+        self.assertEqual(boot['task_counts']['completed'], 120)
+        self.assertEqual(boot['task_counts']['all'], 125)
+
+        # Paginated /api/v1/ops/tasks retrieves historical completed tasks cleanly
+        st1, hdr1, r1 = self.request('GET', '/api/v1/ops/tasks?status=completed&page=1&page_size=20',
+                                     headers={'Authorization': 'Bearer boss-token'})
+        self.assertEqual(st1, 200)
+        p1 = json.loads(r1)
+        self.assertEqual(len(p1['items']), 20)
+        self.assertEqual(p1['total'], 120)
+        self.assertTrue(p1['has_more'])
+
+        st2, _, r2 = self.request('GET', '/api/v1/ops/tasks?status=completed&page=2&page_size=20',
+                                  headers={'Authorization': 'Bearer boss-token'})
+        self.assertEqual(st2, 200)
+        p2 = json.loads(r2)
+        self.assertEqual(len(p2['items']), 20)
+        self.assertNotEqual(p1['items'][0]['id'], p2['items'][0]['id'])
+        print(f"\n[PAGINATION] bootstrap tasks={len(boot['tasks'])}/125 | page1={len(p1['items'])} total={p1['total']} Server-Timing={hdr1.get('Server-Timing')}")
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

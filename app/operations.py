@@ -669,18 +669,13 @@ class Operations:
         group=db.execute('SELECT group_id FROM dispatch_group_tasks WHERE task_id=?',(t['id'],)).fetchone();t['dispatch_group']=group[0] if group else None
         return t
 
-    def bootstrap(self, db, user, boss):
-        channel,channel_error=self.delivery.config()
-        uid=user['id'];params=() if boss else (uid,)
-        now=self.clock();bset_cache=self.settings(db)
-        task_rows=db.execute("SELECT * FROM tasks WHERE status!='archived'"+('' if boss else ' AND employee_id=?')+' ORDER BY urgent DESC,created',params).fetchall()
-        # 批量预取关联表，消除 bootstrap 逐条任务的 N+1 查询
+    def _build_prefetch(self, db, now, bset_cache):
         deadlines={}
         for r in db.execute('SELECT task_id,deadline_at FROM employee_applications WHERE deadline_at IS NOT NULL'):
             deadlines.setdefault(r['task_id'],r['deadline_at'])
         for r in db.execute('SELECT task_id,deadline_at FROM manual_task_deadlines'):
             deadlines[r['task_id']]=r['deadline_at']
-        prefetch={
+        return {
             'settings':bset_cache,
             'now':now,
             'last_finished':{r['task_id']:r['m'] for r in db.execute("SELECT task_id,MAX(created) AS m FROM events WHERE action IN ('complete','approve') GROUP BY task_id")},
@@ -691,11 +686,65 @@ class Operations:
             'executions':{r['execution_task']:{'id':r['id'],'kind':r['kind'],'decision':r['decision']} for r in db.execute('SELECT execution_task,id,kind,decision FROM product_exceptions WHERE execution_task IS NOT NULL')},
             'groups':{r['task_id']:r['group_id'] for r in db.execute('SELECT task_id,group_id FROM dispatch_group_tasks')},
         }
+
+    def list_tasks(self, db, user, boss, query=''):
+        args=parse_qs(query or '')
+        status=(args.get('status',['all'])[0] or 'all').strip()
+        shop=(args.get('shop',[''])[0] or '').strip()
+        q=(args.get('q',[''])[0] or '').strip()
+        emp_raw=(args.get('employee',[''])[0] or '').strip()
+        try:
+            page=max(1,int(args.get('page',['1'])[0]))
+            page_size=min(100,max(1,int(args.get('page_size',['24'])[0])))
+        except ValueError:
+            raise self.Error('分页参数无效',400)
+        where=["status!='archived'"]
+        params=[]
+        if not boss:
+            where.append('employee_id=?');params.append(user['id'])
+        elif emp_raw:
+            try:
+                where.append('employee_id=?');params.append(int(emp_raw))
+            except ValueError:
+                raise self.Error('员工筛选参数无效',400)
+        if status and status!='all':
+            where.append('status=?');params.append(status)
+        if shop:
+            where.append('shop_ids LIKE ?');params.append('%"'+shop+'"%')
+        if q:
+            where.append('LOWER(title) LIKE ?');params.append('%'+q.lower()+'%')
+        cond=' AND '.join(where)
+        total=db.execute('SELECT COUNT(*) FROM tasks WHERE '+cond,params).fetchone()[0]
+        order='ORDER BY urgent DESC,created DESC' if status!='submitted' else 'ORDER BY urgent DESC,created ASC'
+        rows=db.execute(f'SELECT * FROM tasks WHERE {cond} {order} LIMIT ? OFFSET ?',params+[page_size,(page-1)*page_size]).fetchall()
+        now=self.clock();bset=self.settings(db)
+        prefetch=self._build_prefetch(db,now,bset)
+        items=[self.serialize_task(db,r,prefetch=prefetch) for r in rows]
+        return {'items':items,'total':total,'page':page,'page_size':page_size,'has_more':page*page_size<total}
+
+    def bootstrap(self, db, user, boss):
+        channel,channel_error=self.delivery.config()
+        uid=user['id'];params=() if boss else (uid,)
+        now=self.clock();bset_cache=self.settings(db)
+        # 历史终态任务拆出分页：bootstrap 仅返回进行中/待处理任务 + 近 3 天终态任务，大幅降低首屏体积与冷查询耗时
+        history_cutoff=now-3*86400
+        emp_cond='' if boss else ' AND employee_id=?'
+        task_counts={'all':0}
+        for r in db.execute("SELECT status,COUNT(*) AS c FROM tasks WHERE status!='archived'"+emp_cond+' GROUP BY status',params):
+            task_counts[r['status']]=r['c'];task_counts['all']+=r['c']
+        task_rows=db.execute(
+            "SELECT * FROM tasks WHERE status!='archived'"+emp_cond+
+            " AND (status NOT IN ('completed','cancelled','retired','withdrawn','covered') OR created>=?) ORDER BY urgent DESC,created",
+            params+(history_cutoff,)
+        ).fetchall()
+        prefetch=self._build_prefetch(db,now,bset_cache)
         tasks=[self.serialize_task(db,r,prefetch=prefetch) for r in task_rows]
-        requests=[dict(r) for r in db.execute("SELECT * FROM requests WHERE task_id IN (SELECT id FROM tasks WHERE status!='archived')"+('' if boss else ' AND ((employee_id=? AND task_id NOT IN (SELECT task_id FROM aftersale_cases) AND task_id NOT IN (SELECT task_id FROM task_issue_links)) OR task_id IN (SELECT task_id FROM aftersale_cases WHERE owner_id=?) OR task_id IN (SELECT l.task_id FROM task_issue_links l JOIN tasks t ON t.id=l.task_id WHERE t.employee_id=?))')+" ORDER BY urgent DESC,CASE kind WHEN 'aftersale' THEN 0 WHEN 'help' THEN 1 WHEN 'approval' THEN 2 ELSE 3 END,created",() if boss else (uid,uid,uid))]
+        req_scope='' if boss else ' AND ((employee_id=? AND task_id NOT IN (SELECT task_id FROM aftersale_cases) AND task_id NOT IN (SELECT task_id FROM task_issue_links)) OR task_id IN (SELECT task_id FROM aftersale_cases WHERE owner_id=?) OR task_id IN (SELECT l.task_id FROM task_issue_links l JOIN tasks t ON t.id=l.task_id WHERE t.employee_id=?))'
+        req_args=() if boss else (uid,uid,uid)
+        requests=[dict(r) for r in db.execute("SELECT * FROM requests WHERE task_id IN (SELECT id FROM tasks WHERE status!='archived')"+req_scope+" AND (status='pending' OR created>=?) ORDER BY urgent DESC,CASE kind WHEN 'aftersale' THEN 0 WHEN 'help' THEN 1 WHEN 'approval' THEN 2 ELSE 3 END,created",req_args+(history_cutoff,))]
         for r in requests:r['detail']=json.loads(r['detail'])
         notice_scope='' if boss else ' AND (task_id IS NULL OR task_id IN (SELECT id FROM tasks WHERE employee_id=?))'
-        notices=[dict(r) for r in db.execute("SELECT * FROM notifications WHERE user_id=? AND id NOT IN (SELECT notification_id FROM notification_handoffs) AND id NOT IN (SELECT notification_id FROM notification_retractions) AND (task_id IS NULL OR task_id IN (SELECT id FROM tasks WHERE status!='archived')) AND (due_at<=? OR available_at IS NOT NULL)"+notice_scope+' ORDER BY confirmed_at IS NULL DESC,created DESC',(uid,now)+(() if boss else (uid,)))]
+        notices=[dict(r) for r in db.execute("SELECT * FROM notifications WHERE user_id=? AND id NOT IN (SELECT notification_id FROM notification_handoffs) AND id NOT IN (SELECT notification_id FROM notification_retractions) AND (task_id IS NULL OR task_id IN (SELECT id FROM tasks WHERE status!='archived')) AND (due_at<=? OR available_at IS NOT NULL)"+notice_scope+' AND (confirmed_at IS NULL OR created>=?) ORDER BY confirmed_at IS NULL DESC,created DESC LIMIT 120',(uid,now)+(() if boss else (uid,))+(now-14*86400,))]
         tracking=[dict(r) for r in db.execute("SELECT n.*,t.title AS task_title FROM notifications n LEFT JOIN tasks t ON t.id=n.task_id WHERE n.kind IN ('dispatch','reply','reminder') AND (n.task_id IS NULL OR t.status!='archived') ORDER BY n.created DESC LIMIT 100")] if boss else []
         from notification_provider import LABELS
         deliveries={r['notification_id']:r for r in db.execute('SELECT notification_id,status,attempted_at FROM notification_delivery')}
@@ -716,7 +765,7 @@ class Operations:
         shop_sql,shop_args=self.business.access_filter(uid,boss) if self.base.config.get('business_enabled') else ('',())
         shop_query='SELECT s.* FROM shops s JOIN shop_profiles p ON p.shop_id=s.id'+shop_sql+' ORDER BY s.alias'
         return {'revision':self.revision(),'me':{'id':uid,'username':user['username'],'boss':boss,'today_off':me_off,'next_work_start':me_next},'shops':[dict(s) for s in db.execute(shop_query,shop_args)],
-                'employees':self.base.config['employees'] if boss else [],'tasks':tasks,'requests':requests,'applications':self.applications.get(db,user,boss)['applications'],'notifications':notices,'tracking':tracking,
+                'employees':self.base.config['employees'] if boss else [],'tasks':tasks,'task_counts':task_counts,'requests':requests,'applications':self.applications.get(db,user,boss)['applications'],'notifications':notices,'tracking':tracking,
                 'settings':bset,'daily_settings':self.daily.settings(db),'migration_enabled':bool(boss and self.base.config.get('v4_migration_enabled')),'leave':self.leave.route_get(db,user,boss,'/leave'),'server_time':self.clock(),'source':self.base.config.get('data_source','隔离模拟试点'),
                 'business_enabled':bool(self.base.config.get('business_enabled')),'business':self.business.bootstrap(db,uid,boss) if self.base.config.get('business_enabled') else None,
                 'notification_channel':{'enabled':channel.get('enabled',False),'mode':channel.get('mode','dry_run')},
@@ -772,6 +821,7 @@ class Operations:
                 if path=='/leave':return self.leave.route_get(db,user,boss,path)
                 if path.startswith('/business'):return self.business.route_get(db,user,boss,path,query)
                 if path=='/bootstrap':return self.bootstrap(db,user,boss)
+                if path=='/tasks':return self.list_tasks(db,user,boss,query)
                 if path=='/notification-channel':return self.delivery.summary(db,user['id'],boss)
                 if path=='/reports':return self.reports(db,user,boss,int(parse_qs(query).get('days',['7'])[0]))
                 parts=path.strip('/').split('/')
