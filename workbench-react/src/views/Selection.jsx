@@ -94,6 +94,46 @@ export default function Selection({ data, refresh, showToast }) {
     const r = await act(() => post('/selection/' + batchId + '/cancel', body, data.me.id), body?.unused_confirmed ? '已退回' : '已撤销')
     if (r !== null) setModal(null)
   }
+  const resolveIssue = async (itemId, action) => {
+    await act(
+      () => post('/selection/item/' + itemId + '/resolve-issue', { action }, data.me.id),
+      action === 'delete' ? '已删除问题品' : '已放回选品库'
+    )
+  }
+  const sendToLister = async b => {
+    const items = (b.items || []).filter(it => !it.deleted_at)
+    if (!items.length) { showToast('该批次没有可用链接', 'error'); return }
+    const reqId = 'zq_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7)
+    const done = new Promise(resolve => {
+      const timer = setTimeout(() => { window.removeEventListener('message', onMsg); resolve({ ok: false, error: '未检测到「展秋上货桥接」插件或本地上货助手未启动' }) }, 3000)
+      const onMsg = ev => {
+        if (ev.source !== window || !ev.data || ev.data.type !== 'ZHANQIU_LISTER_SEND_RESULT' || ev.data.reqId !== reqId) return
+        clearTimeout(timer); window.removeEventListener('message', onMsg); resolve(ev.data)
+      }
+      window.addEventListener('message', onMsg)
+    })
+    window.postMessage({
+      type: 'ZHANQIU_LISTER_SEND_BATCH',
+      reqId,
+      payload: {
+        batch_id: b.id,
+        shop_id: b.shop_id || '',
+        shop_name: shopName(b.shop_id),
+        items: items.map(it => ({
+          id: it.id, url: it.url, title: it.title || '',
+          price_cents: it.price_cents, price_max_cents: it.price_max_cents, sku_json: it.sku_json || ''
+        }))
+      }
+    }, window.location.origin)
+    const res = await done
+    if (res && res.ok) {
+      try { await post('/selection/' + b.id + '/copied', {}, data.me.id) } catch (e) {}
+      showToast(res.message || ('已发送 ' + items.length + ' 条到本地上货助手'))
+      await load()
+    } else {
+      showToast((res && res.error) || '发送失败，请确认插件和本地上货助手已启动', 'error')
+    }
+  }
 
   const available = sel?.available ?? 0
   const batches = sel?.batches || []
@@ -119,6 +159,10 @@ export default function Selection({ data, refresh, showToast }) {
 
       {sel && (sel.flagged || []).length > 0 && (
         <FlaggedPanel fl={sel.flagged} boss={boss} onClear={clearFlag} onDecline={declineFlag} />
+      )}
+
+      {sel && (sel.issues || []).length > 0 && (
+        <IssuesPanel items={sel.issues} onResolve={resolveIssue} />
       )}
 
       <section className="panel mt-5">
@@ -174,12 +218,12 @@ export default function Selection({ data, refresh, showToast }) {
       </section>
 
       {!boss && openBatches.length > 0 && <h3 className="font-bold mt-6 mb-2">待处理批次</h3>}
-      {!boss && openBatches.length > 0 && <Batch b={openBatches[0]} first boss={boss} copyOne={copyOne} copyBatch={copyBatch}
+      {!boss && openBatches.length > 0 && <Batch b={openBatches[0]} first boss={boss} copyOne={copyOne} copyBatch={copyBatch} sendToLister={sendToLister}
         reuseItem={reuseItem} clearFlag={clearFlag} openModal={setModal} cancelBatch={cancelBatch} nowSec={nowSec} />}
       {!boss && openBatches.length > 1 && (
         <details className="mt-2">
           <summary className="text-accent-ink text-[13px] cursor-pointer">另有 {openBatches.length - 1} 个未完成的批次</summary>
-          {openBatches.slice(1).map(b => <Batch key={b.id} b={b} first={false} boss={boss} copyOne={copyOne} copyBatch={copyBatch}
+          {openBatches.slice(1).map(b => <Batch key={b.id} b={b} first={false} boss={boss} copyOne={copyOne} copyBatch={copyBatch} sendToLister={sendToLister}
             reuseItem={reuseItem} clearFlag={clearFlag} openModal={setModal} cancelBatch={cancelBatch} nowSec={nowSec} />)}
         </details>
       )}
@@ -250,6 +294,31 @@ function FlaggedPanel({ fl, boss, onClear, onDecline }) {
   )
 }
 
+/* ── 上货软件上报的问题品（员工或老板决定删除或放回） ── */
+function IssuesPanel({ items, onResolve }) {
+  return (
+    <section className="panel mt-5 border border-[#f5c2c7] bg-[#fff8f8]">
+      <h3 className="font-bold text-danger">问题品待处理 · {items.length} 条</h3>
+      <p className="source-note">上货过程中由员工确认上报的问题商品，当前已移出可领取池。员工或老板可决定直接删除，或放回选品库。</p>
+      {items.map(it => {
+        let iss = {}; try { iss = JSON.parse(it.issue_json || '{}') } catch (e) {}
+        return (
+          <div key={it.id} className="py-3 border-b border-line last:border-0">
+            <p className="font-bold text-ink text-[14px]">{(it.title || '未识别标题').slice(0, 80)}</p>
+            <p className="text-[13px] text-danger font-semibold mt-1">问题点：{iss.reason || '未填原因'}{iss.detail ? ' · ' + iss.detail : ''}</p>
+            <p className="source-note">上报人：{iss.reporter || '未知'} · {iss.created ? dt(iss.created) : ''}</p>
+            <p className="source-note truncate">{it.url}</p>
+            <div className="flex gap-2 flex-wrap mt-2">
+              <button className="btn text-sm text-danger" onClick={() => onResolve(it.id, 'delete')}>确认删除</button>
+              <button className="btn-primary text-sm" onClick={() => onResolve(it.id, 'restore')}>没问题，放回选品库</button>
+            </div>
+          </div>
+        )
+      })}
+    </section>
+  )
+}
+
 /* ── 按员工/日期/店铺的操作记录筛选 ── */
 function StatsPanel({ sel, data, person }) {
   const [employee, setEmployee] = useState('')
@@ -287,7 +356,7 @@ function StatsPanel({ sel, data, person }) {
 }
 
 /* ── 批次卡片（员工视角） ── */
-function Batch({ b, first, boss, copyOne, copyBatch, reuseItem, clearFlag, openModal, cancelBatch, nowSec }) {
+function Batch({ b, first, boss, copyOne, copyBatch, sendToLister, reuseItem, clearFlag, openModal, cancelBatch, nowSec }) {
   const [open, setOpen] = useState(!!first)
   const stateText = b.cancelled ? (b.expired ? '超时自动收回' : '已撤销')
     : b.listed ? '已上架 · 待平台核验'
@@ -311,6 +380,7 @@ function Batch({ b, first, boss, copyOne, copyBatch, reuseItem, clearFlag, openM
             {!boss && !b.cancelled && (
               <div className="flex gap-2 flex-wrap mt-3">
                 <button className="btn text-sm" onClick={() => copyBatch(b)}>复制本批链接</button>
+                <button className="btn-primary text-sm" onClick={() => sendToLister(b)}>发送到上货助手</button>
                 {b.copied && <>
                   {b.shop_id && !b.listed && <button className="btn-primary text-sm" onClick={() => openModal({ type: 'listed', batchId: b.id })}>这批已上架</button>}
                   <button className="btn text-sm" onClick={() => openModal({ type: 'shop', batchId: b.id })}>确认或更正店铺</button>
@@ -342,6 +412,12 @@ function Item({ item, b, boss, copyOne, reuseItem, clearFlag }) {
     <div className="sel-item py-3 border-b border-line last:border-0">
       {item.title && <p className="font-semibold text-ink leading-relaxed">{item.title}</p>}
       <p className="text-[13px] text-muted mt-1">{cost}</p>
+      {(() => {
+        let iss = null; try { iss = item.issue_json ? JSON.parse(item.issue_json) : null } catch (e) {}
+        return iss ? (
+          <p className="mt-1"><span className="badge badge-red">已标问题：{iss.reason}{iss.detail ? '（' + iss.detail + '）' : ''}</span></p>
+        ) : null
+      })()}
       {rf.length > 0 && (
         <p className="mt-1 flex items-center gap-2 flex-wrap">
           <span className="badge badge-red">疑似限售：{rf.map(h => h.brand).join('、')}</span>

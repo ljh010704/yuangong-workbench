@@ -37,7 +37,7 @@ class Selection:
    for name,ddl in (('title',"TEXT NOT NULL DEFAULT ''"),('price_cents','INTEGER'),('price_max_cents','INTEGER'),
                     ('sku_json',"TEXT NOT NULL DEFAULT ''"),('meta_json',"TEXT NOT NULL DEFAULT ''"),('restricted_json',"TEXT NOT NULL DEFAULT ''"),('device_key',"TEXT NOT NULL DEFAULT ''"),('device_ip',"TEXT NOT NULL DEFAULT ''"),
                     ('source',"TEXT NOT NULL DEFAULT 'share'"),('enriched_at','REAL'),('updated', 'REAL'),('product_key',"TEXT NOT NULL DEFAULT ''"),
-                    ('shop_name',"TEXT NOT NULL DEFAULT ''")):
+                    ('shop_name',"TEXT NOT NULL DEFAULT ''"),('issue_json',"TEXT NOT NULL DEFAULT ''"),('deleted_at','REAL'),('deleted_by','INTEGER')):
     if name not in item_cols:db.execute(f'ALTER TABLE selection_items ADD COLUMN {name} {ddl}')
    columns={r[1] for r in db.execute('PRAGMA table_info(selection_items)')}
    if 'available' not in columns:db.execute('ALTER TABLE selection_items ADD COLUMN available INTEGER NOT NULL DEFAULT 1')
@@ -431,12 +431,12 @@ class Selection:
    bids=[b['id'] for b in raw_batches]
    ph=','.join('?' for _ in bids)
    by_batch={}
-   for x in db.execute('SELECT bi.batch_id,i.id,i.url,i.title,i.price_cents,i.price_max_cents,i.sku_json,i.meta_json,i.restricted_json,i.source FROM selection_items i JOIN selection_batch_items bi ON bi.item_id=i.id WHERE bi.batch_id IN ('+ph+') ORDER BY i.created,i.id',bids):
+   for x in db.execute('SELECT bi.batch_id,i.id,i.url,i.title,i.price_cents,i.price_max_cents,i.sku_json,i.meta_json,i.restricted_json,i.source,i.issue_json,i.deleted_at FROM selection_items i JOIN selection_batch_items bi ON bi.item_id=i.id WHERE bi.batch_id IN ('+ph+') ORDER BY i.created,i.id',bids):
     d=dict(x);bid_k=d.pop('batch_id');by_batch.setdefault(bid_k,[]).append(d)
    for b in raw_batches:
     b['items']=by_batch.get(b['id'],[])
   batches=raw_batches
-  avail="SELECT count(*) FROM selection_items i WHERE i.available=1 AND COALESCE(i.restricted_json,'')='' AND NOT EXISTS(SELECT 1 FROM selection_batch_items bi WHERE bi.item_id=i.id AND bi.active=1)"
+  avail="SELECT count(*) FROM selection_items i WHERE i.available=1 AND i.deleted_at IS NULL AND COALESCE(i.restricted_json,'')='' AND COALESCE(i.issue_json,'')='' AND NOT EXISTS(SELECT 1 FROM selection_batch_items bi WHERE bi.item_id=i.id AND bi.active=1)"
   if boss:
    available=db.execute(avail).fetchone()[0]
   else:
@@ -489,8 +489,13 @@ class Selection:
     if d['employee_id']:
      d['owner']=next((e.get('name') or e.get('username') for e in self.ops.base.config['employees'] if e['id']==d['employee_id']),None)
     devices.append(d)
+  issues=[]
+  for r in db.execute("SELECT i.id,i.title,i.price_cents,i.price_max_cents,i.url,i.issue_json,i.created,i.updated FROM selection_items i "
+                      "JOIN selection_submissions s ON s.id=i.submission_id WHERE i.deleted_at IS NULL AND COALESCE(i.issue_json,'')<>''"
+                      +scope+" ORDER BY COALESCE(i.updated,i.created) DESC LIMIT 100"):
+   issues.append(dict(r))
   overrides=[dict(r) for r in db.execute('SELECT id,raw,matched,created FROM selection_overrides'+('' if boss else ' WHERE actor=?')+' ORDER BY created DESC LIMIT 50',params)]
-  return {'available':available,'batches':batches,'pending':pending,'totals':totals,'stats':stats,'shops':shops,'skips':skips,'overrides':overrides,'devices':devices,'accounts':accounts,'ips':ips,'flagged':flagged,'note':'领取和复制不代表实际上架成功；实际成功数待核验。'}
+  return {'available':available,'batches':batches,'pending':pending,'totals':totals,'stats':stats,'shops':shops,'skips':skips,'overrides':overrides,'devices':devices,'accounts':accounts,'ips':ips,'flagged':flagged,'issues':issues,'note':'领取和复制不代表实际上架成功；实际成功数待核验。'}
 
  def mutate(self,db,user,boss,path,value):
   uid=user['id'];now=self.ops.clock();parts=path.strip('/').split('/')
@@ -611,6 +616,7 @@ class Selection:
    self.ops.require(not boss,'请使用员工账号领取')
    owners={uid}|set(self.ops.base.config['supervisor_ids'])
    rows=db.execute("SELECT i.id FROM selection_items i WHERE i.available=1 "
+                        "AND i.deleted_at IS NULL AND COALESCE(i.issue_json,'')='' "
                         "AND COALESCE(i.restricted_json,'')='' "
                         "AND NOT EXISTS(SELECT 1 FROM selection_batch_items bi WHERE bi.item_id=i.id AND bi.active=1) "
                         "AND i.submission_id IN (SELECT id FROM selection_submissions WHERE actor IN ("+
@@ -649,4 +655,47 @@ class Selection:
     self.ops.require(record is not None and record['active']==1,'该商品已退回待领取或不属于本批',409)
     db.execute('UPDATE selection_batch_items SET active=0 WHERE batch_id=? AND item_id=?',(bid,item));db.execute('UPDATE selection_items SET available=1 WHERE id=?',(item,));self.event(db,bid,uid,'reuse',{'item_id':item})
     return {'message':'已安排该链接重新领取；不代表实际成功上架'}
+  if path=='/selection/match-urls':
+   raw_urls=value.get('urls')
+   self.ops.require(isinstance(raw_urls,list) and len(raw_urls)<=100,'请提供不超过100条链接',400)
+   matches={}
+   for raw_u in raw_urls:
+    if not isinstance(raw_u,str) or not raw_u.strip():continue
+    cands=[raw_u.strip()]
+    cands.extend(u for u in self.urls(raw_u) if u not in cands)
+    row=None
+    for u in cands:
+     row=db.execute('SELECT id,url,title,price_cents,price_max_cents,sku_json,issue_json,deleted_at FROM selection_items WHERE url=?',(u,)).fetchone()
+     if row:break
+    if row:matches[raw_u.strip()]=dict(row)
+   return {'matches':matches}
+  if len(parts)==4 and parts[0]=='selection' and parts[1]=='item':
+   item_id,action=parts[2],parts[3]
+   row=db.execute('SELECT i.id,i.title,i.url,i.issue_json,i.deleted_at,s.actor FROM selection_items i JOIN selection_submissions s ON s.id=i.submission_id WHERE i.id=?',(item_id,)).fetchone()
+   self.ops.require(row is not None,'商品不存在',404)
+   owners={uid}|set(self.ops.base.config['supervisor_ids'])
+   claimed_by_me=db.execute('SELECT 1 FROM selection_batch_items bi JOIN selection_batches b ON b.id=bi.batch_id WHERE bi.item_id=? AND b.employee_id=?',(item_id,uid)).fetchone() is not None
+   self.ops.require(boss or row['actor'] in owners or claimed_by_me,'无权操作此商品',403)
+   if action=='flag-issue':
+    reason=str(value.get('reason') or '').strip()[:200]
+    detail=str(value.get('detail') or '').strip()[:500]
+    batch_id=str(value.get('batch_id') or '').strip()[:64] or None
+    self.ops.require(bool(reason),'请填写问题原因',400)
+    reporter_name=user.get('name') or user.get('username') or str(uid)
+    issue={'reason':reason,'detail':detail,'reporter_id':uid,'reporter':reporter_name,'batch_id':batch_id,'created':now}
+    db.execute('UPDATE selection_items SET issue_json=?,available=0,updated=? WHERE id=?',(json.dumps(issue,ensure_ascii=False),now,item_id))
+    self.event(db,batch_id,uid,'flag_issue',{'item_id':item_id,'reason':reason,'detail':detail})
+    return {'id':item_id,'issue':issue,'message':'已标记为问题品，待员工或老板决定是否删除'}
+   if action=='resolve-issue':
+    decision=str(value.get('action') or '').strip()
+    self.ops.require(decision in ('delete','restore'),'请选择 delete 或 restore',400)
+    if decision=='delete':
+     db.execute('UPDATE selection_items SET deleted_at=?,deleted_by=?,available=0,updated=? WHERE id=?',(now,uid,now,item_id))
+     db.execute('UPDATE selection_batch_items SET active=0 WHERE item_id=? AND active=1',(item_id,))
+     self.event(db,None,uid,'delete_issue_item',{'item_id':item_id})
+     return {'id':item_id,'action':'delete','message':'已从选品库删除该问题品'}
+    db.execute("UPDATE selection_items SET issue_json='',deleted_at=NULL,deleted_by=NULL,available=1,updated=? WHERE id=?",(now,item_id))
+    db.execute('UPDATE selection_batch_items SET active=0 WHERE item_id=? AND active=1',(item_id,))
+    self.event(db,None,uid,'restore_issue_item',{'item_id':item_id})
+    return {'id':item_id,'action':'restore','message':'已清除问题标记并放回待领取池'}
   raise self.ops.Error('选品接口不存在',404)
