@@ -4,6 +4,7 @@ import argparse
 from contextlib import contextmanager
 from datetime import datetime, timezone
 import http.client
+import gzip
 import hashlib
 import hmac
 import html
@@ -177,11 +178,33 @@ class Policy:
                 raise Denied('当前项目为只读，不能提交工作结果。')
         return json.loads(body)
 
+    def clear_actor_cache(self):
+        cache = getattr(self, '_actor_cache', None)
+        if cache is not None:
+            cache.clear()
+
     def actor(self, headers):
+        token = next((v[7:] for k, v in headers.items() if k.lower() == 'authorization' and v.startswith('Bearer ')), '')
+        cache = getattr(self, '_actor_cache', None)
+        if cache is None:
+            cache = {}
+            self._actor_cache = cache
+        now = time.monotonic()
+        tkey = hashlib.sha256(token.encode()).hexdigest() if token else None
+        if tkey and tkey in cache:
+            user, sup, exp = cache[tkey]
+            if now < exp:
+                return user, sup
+            cache.pop(tkey, None)
         user = self.request_json(headers, 'GET', '/user')
         if hasattr(self, 'accounts'):
             self.accounts.guard_session(user, headers)
-        return user, user['id'] in self.config['supervisor_ids']
+        sup = user['id'] in self.config['supervisor_ids']
+        if tkey:
+            if len(cache) > 256:
+                cache.clear()
+            cache[tkey] = (user, sup, now + 20.0)
+        return user, sup
 
     def state(self, task):
         if task.get('done'):
@@ -311,10 +334,14 @@ class Handler(BaseHTTPRequestHandler):
         for key, value in headers:
             if key.lower() not in HOP_HEADERS:
                 self.send_header(key, value)
+        t0 = getattr(self, '_req_start', None)
+        if t0 is not None:
+            dur = (time.perf_counter() - t0) * 1000.0
+            self.send_header('Server-Timing', f'app;dur={dur:.1f}')
         self.send_header('Content-Length', str(len(body)))
         self.send_header('X-Content-Type-Options', 'nosniff')
         self.end_headers()
-        if self.command != 'HEAD':
+        if self.command != 'HEAD' and status != 304:
             self.wfile.write(body)
 
     def send_json(self, status, value):
@@ -353,6 +380,7 @@ class Handler(BaseHTTPRequestHandler):
         return remote
 
     def handle_request(self):
+        self._req_start = time.perf_counter()
         try:
             rawpath = urlsplit(self.path).path
             path = unquote(rawpath)
@@ -800,6 +828,45 @@ class Handler(BaseHTTPRequestHandler):
             if path.startswith('/api/v1/ops/'):
                 # 先在锁外完成上游会话校验；SQLite WAL 读请求不持全局互斥锁，仅写请求串行加锁
                 user, supervisor = self.server.policy.actor(headers)
+                if self.command in ('GET', 'HEAD') and path == '/api/v1/ops/bootstrap':
+                    rev = self.server.operations.revision()
+                    ckey = (user['id'], bool(supervisor), rev)
+                    etag = f'"rev-{rev}-{user["id"]}"'
+                    bcache = getattr(self.server, '_boot_cache', None)
+                    if bcache is None:
+                        bcache = {}
+                        self.server._boot_cache = bcache
+                    if self.headers.get('If-None-Match') == etag:
+                        self.send_data(304, b'', [('ETag', etag), ('Cache-Control', 'no-cache')])
+                        return
+                    entry = bcache.get(ckey)
+                    now_m = time.monotonic()
+                    if not entry or now_m > entry[2]:
+                        value = self.server.operations.route(user, supervisor, self.command, path, body,
+                            self.headers.get('Idempotency-Key', ''), urlsplit(self.path).query)
+                        raw_bytes = json.dumps(value, ensure_ascii=False).encode('utf-8')
+                        gz_bytes = gzip.compress(raw_bytes, compresslevel=5)
+                        if len(bcache) > 32:
+                            bcache.clear()
+                        entry = (raw_bytes, gz_bytes, now_m + 5.0)
+                        bcache[ckey] = entry
+                    accept_enc = self.headers.get('Accept-Encoding', '')
+                    if 'gzip' in accept_enc:
+                        self.send_data(200, entry[1], [
+                            ('Content-Type', 'application/json; charset=utf-8'),
+                            ('Content-Encoding', 'gzip'),
+                            ('Vary', 'Accept-Encoding'),
+                            ('ETag', etag),
+                            ('Cache-Control', 'no-cache'),
+                        ])
+                    else:
+                        self.send_data(200, entry[0], [
+                            ('Content-Type', 'application/json; charset=utf-8'),
+                            ('Vary', 'Accept-Encoding'),
+                            ('ETag', etag),
+                            ('Cache-Control', 'no-cache'),
+                        ])
+                    return
                 if self.command in ('GET', 'HEAD'):
                     value = self.server.operations.route(user, supervisor, self.command, path, body,
                         self.headers.get('Idempotency-Key', ''), urlsplit(self.path).query)
@@ -807,6 +874,9 @@ class Handler(BaseHTTPRequestHandler):
                     with LOCK:
                         value = self.server.operations.route(user, supervisor, self.command, path, body,
                             self.headers.get('Idempotency-Key', ''), urlsplit(self.path).query)
+                        bcache = getattr(self.server, '_boot_cache', None)
+                        if bcache:
+                            bcache.clear()
                 self.send_json(200, value)
                 return
             if self.command in ('GET','HEAD') and path.startswith('/api/') and path != '/api/v1/info':

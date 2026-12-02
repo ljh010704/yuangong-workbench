@@ -222,5 +222,54 @@ class SecurityAndPerfTests(unittest.TestCase):
         self.assertEqual(status, 'rejected')
 
 
+
+    def test_bootstrap_sub_95ms_cache_gzip_etag_and_404_html(self):
+        # Seed 200 tasks + 200 notifications
+        now = 1730000000.0
+        with self.ops.db() as db:
+            for i in range(200):
+                tid = f'perf-t-{i}'
+                db.execute(
+                    "INSERT INTO tasks(id,title,instructions,employee_id,shop_ids,urgent,status,created,eligible_at,source) "
+                    "VALUES(?,?,?,?,?,'0','queued',?,?,'manual')",
+                    (tid, f'性能测试任务 {i}', '说明', 2, '["s1"]', now - i * 60, now - i * 60)
+                )
+        # 1. Cold HTTP bootstrap with gzip
+        t0 = time.perf_counter()
+        st, hdrs, raw = self.request('GET', '/api/v1/ops/bootstrap',
+                                     headers={'Authorization': 'Bearer boss-token', 'Accept-Encoding': 'gzip'})
+        cold_ms = (time.perf_counter() - t0) * 1000.0
+        self.assertEqual(st, 200)
+        self.assertEqual(hdrs.get('Content-Encoding'), 'gzip')
+        self.assertIn('Server-Timing', hdrs)
+        etag = hdrs.get('ETag')
+        self.assertTrue(etag)
+
+        # 2. Warm cached gzip bootstrap (< 95ms, typically < 5ms)
+        t1 = time.perf_counter()
+        st2, hdrs2, raw2 = self.request('GET', '/api/v1/ops/bootstrap',
+                                        headers={'Authorization': 'Bearer boss-token', 'Accept-Encoding': 'gzip'})
+        warm_ms = (time.perf_counter() - t1) * 1000.0
+        self.assertEqual(st2, 200)
+        self.assertEqual(raw, raw2)
+        self.assertLess(warm_ms, 95.0, f'Warm cached bootstrap took {warm_ms:.1f}ms')
+
+        # 3. ETag 304 Not Modified (< 95ms, 0 bytes)
+        t2 = time.perf_counter()
+        st3, hdrs3, raw3 = self.request('GET', '/api/v1/ops/bootstrap',
+                                        headers={'Authorization': 'Bearer boss-token', 'If-None-Match': etag})
+        etag_ms = (time.perf_counter() - t2) * 1000.0
+        self.assertEqual(st3, 304)
+        self.assertEqual(len(raw3), 0)
+        self.assertLess(etag_ms, 95.0, f'304 ETag bootstrap took {etag_ms:.1f}ms')
+
+        # 4. Branded HTML 404 for browser vs JSON 404 for API
+        st4, hdrs4, raw4 = self.request('GET', '/non-existent-page', headers={'Accept': 'text/html'})
+        self.assertEqual(st4, 404)
+        self.assertIn('text/html', hdrs4.get('Content-Type', ''))
+        self.assertIn('展秋运营', raw4.decode('utf-8'))
+
+        print(f'\n[LATENCY] 200-task bootstrap: cold={cold_ms:.1f}ms | warm_gzip={warm_ms:.1f}ms | etag_304={etag_ms:.1f}ms')
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

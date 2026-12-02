@@ -2,7 +2,7 @@ import { useEffect, useState, useCallback, useRef } from 'react'
 import { motion, AnimatePresence, MotionConfig } from 'framer-motion'
 import { LayoutDashboard, CheckCircle2, Bell, ClipboardList, BarChart3, FileText, PackageSearch, Store, SlidersHorizontal, RefreshCw, LogOut, MoreHorizontal } from 'lucide-react'
 import { StatusErrorPage } from './components/ErrorView.jsx'
-import { api, post, saveToken, initToken, pendingList, hasToken, ApiError } from './lib/api.js'
+import { api, post, saveToken, initToken, pendingList, hasToken, clearApiCache, ApiError } from './lib/api.js'
 import { usePulse } from './lib/pulse.js'
 import TaskDetailModal from './components/TaskDetailModal.jsx'
 import ImageEvidencePicker, { EvidenceGallery } from './components/ImageEvidencePicker.jsx'
@@ -32,7 +32,9 @@ const NAV = [
 
 export default function App() {
   const [token, setToken] = useState(() => initToken())
-  const [data, setData] = useState(null)
+  const [data, setData] = useState(() => {
+    try { return initToken() ? JSON.parse(sessionStorage.getItem('ops_boot_snap_v1') || 'null') : null } catch (e) { return null }
+  })
   const [view, setView] = useState(() => new URL(location.href).searchParams.get('view') || 'home')
   // 手机「分享到工作台」由原版 sw.js 落到 /workbench?share=1；分享队列的读取与保存只在原版实现，转交 /v1 处理
   useEffect(() => {
@@ -59,6 +61,7 @@ export default function App() {
     try {
       const d = await api('/ops/bootstrap')
       setData(d)
+      try { sessionStorage.setItem('ops_boot_snap_v1', JSON.stringify(d)) } catch (e) {}
       setNetBanner(false)
     } catch (e) {
       if (e.status === 401) { setToken(null); setData(null) }
@@ -100,6 +103,8 @@ export default function App() {
   }
   const logout = async () => {
     try { await api('/user/logout', 'POST', {}) } catch (e) {}
+    clearApiCache()
+    try { sessionStorage.removeItem('ops_boot_snap_v1') } catch (e) {}
     saveToken(null)
     setToken(null); setData(null)
   }
@@ -195,8 +200,8 @@ export default function App() {
             </button>
           </div>
         </header>
-        <AnimatePresence mode="wait">
-          <motion.main key={view} initial={{ opacity: 0, y: 14, scale: 0.992 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: -8, scale: 0.995 }} transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}>
+        <AnimatePresence initial={false}>
+          <motion.main key={view} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.15, ease: [0.22, 1, 0.36, 1] }}>
             {view === 'home' && (boss
               ? <BossHome data={data} refresh={refresh} openRequest={openRequest} showToast={showToast} />
               : <EmployeeHome data={data} refresh={refresh} showToast={showToast} />)}
