@@ -5,8 +5,11 @@
 /* 展秋运营 · 暖橙毛玻璃 + 流体弹簧动效体系（全局覆盖全站 8 页面、登录页、错误页与移动端） */
 :root {
   --accent: #d97706;
-  --line: rgba(217, 196, 169, 0.5);
-  --muted: #7c7267;
+  --accent-ink: #9a3f07;
+  --accent-deep: #92400e;
+  --success: #157042;
+  --line: #eae5dd;
+  --muted: #726c64;
   --danger: #d92d20;
 }
 
@@ -99,7 +102,7 @@
   }
   .btn-primary {
     @apply border-0 text-white font-bold rounded-[14px] px-4 py-2 min-h-[42px] inline-flex items-center justify-center gap-1.5 relative overflow-hidden;
-    background: linear-gradient(135deg, #ea7b1c 0%, #c2510a 100%);
+    background: linear-gradient(135deg, #b84a08 0%, #923308 100%);
     box-shadow:
       0 4px 14px -2px rgba(194, 81, 10, 0.38),
       0 1px 0 rgba(255, 255, 255, 0.28) inset;
@@ -175,3 +178,19 @@
 
 button:active:not(:disabled) { transform: scale(0.96); }
 .tabular-nums { font-variant-numeric: tabular-nums; }
+
+/* 全局键盘焦点环（WCAG 2.4.7） */
+:is(button, a, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2.5px solid var(--accent-ink);
+  outline-offset: 2px;
+}
+
+/* 移动端性能降级：停用背景持续位移动画与大面积毛玻璃重绘，保 60fps 与低发热 */
+@media (max-width: 768px) {
+  body { animation: none; background-attachment: scroll; }
+  .card, .panel {
+    background: rgba(255, 255, 255, 0.96);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}

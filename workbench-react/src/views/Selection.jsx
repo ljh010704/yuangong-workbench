@@ -354,10 +354,10 @@ function Item({ item, b, boss, copyOne, reuseItem, clearFlag }) {
         </details>
       )}
       {!boss && !b.cancelled && !b.listed && (
-        <button className="text-accent-ink text-[13px] bg-transparent border-0 mt-1 px-0" title={item.url} onClick={() => copyOne(item, b)}>复制这条链接</button>
+        <button className="text-accent-ink text-[13px] bg-transparent border-0 mt-1 px-2 py-2 md:py-1 min-h-[38px] md:min-h-0" title={item.url} onClick={() => copyOne(item, b)}>复制这条链接</button>
       )}
       {!boss && !b.cancelled && b.copied && b.shop_id && (
-        <button className="text-accent-ink text-[13px] bg-transparent border-0 mt-1 px-0" title={item.url} onClick={() => reuseItem(item.id)}>再次安排此商品</button>
+        <button className="text-accent-ink text-[13px] bg-transparent border-0 mt-1 px-2 py-2 md:py-1 min-h-[38px] md:min-h-0" title={item.url} onClick={() => reuseItem(item.id)}>再次安排此商品</button>
       )}
       {item.url && !boss && <p className="text-[11px] text-muted/60 truncate">{item.url}</p>}
     </div>

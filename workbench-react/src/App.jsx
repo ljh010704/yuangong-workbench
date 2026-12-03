@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback, useRef } from 'react'
+import { useEffect, useState, useCallback, useRef, lazy, Suspense } from 'react'
 import { motion, AnimatePresence, MotionConfig } from 'framer-motion'
 import { LayoutDashboard, CheckCircle2, Bell, ClipboardList, BarChart3, FileText, PackageSearch, Store, SlidersHorizontal, RefreshCw, LogOut, MoreHorizontal } from 'lucide-react'
 import { StatusErrorPage } from './components/ErrorView.jsx'
@@ -10,13 +10,13 @@ import { persistEvidence, evidenceIds } from './lib/images.js'
 import Login from './views/Login.jsx'
 import BossHome from './views/BossHome.jsx'
 import EmployeeHome from './views/EmployeeHome.jsx'
-import Messages from './views/Messages.jsx'
-import Records from './views/Records.jsx'
-import Reports from './views/Reports.jsx'
-import Applications from './views/Applications.jsx'
-import Selection from './views/Selection.jsx'
-import Business from './views/Business.jsx'
-import Settings from './views/Settings.jsx'
+const Messages = lazy(() => import('./views/Messages.jsx'))
+const Records = lazy(() => import('./views/Records.jsx'))
+const Reports = lazy(() => import('./views/Reports.jsx'))
+const Applications = lazy(() => import('./views/Applications.jsx'))
+const Selection = lazy(() => import('./views/Selection.jsx'))
+const Business = lazy(() => import('./views/Business.jsx'))
+const Settings = lazy(() => import('./views/Settings.jsx'))
 
 // ── App 壳：登录态 + bootstrap 数据 + pulse 心跳 + 视图切换 ──
 const NAV = [
@@ -133,6 +133,13 @@ export default function App() {
     openRequestModal(r, data, refresh, showToast)
   }
 
+  useEffect(() => {
+    const onKey = e => {
+      if (e.key === 'Escape') { setMoreOpen(false); setDispatchOpen(false); setTaskOpen(null) }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
   const navigate = v => setView(v)
   useEffect(() => { window.__v2Navigate = navigate }, [])
 
@@ -154,7 +161,7 @@ export default function App() {
       {/* 侧栏：展秋运营 · 毛玻璃 + 弹簧滑动选中胶囊 + Lucide 图标 */}
       <aside className="hidden md:flex flex-col w-[232px] fixed inset-y-0 glass-sidebar px-5 py-7 z-30">
         <div className="flex items-center gap-3 px-1">
-          <div className="w-[40px] h-[40px] rounded-xl grid place-items-center bg-gradient-to-br from-[#f59e0b] to-[#c2410c] text-white text-2xl font-extrabold shadow-[0_6px_18px_rgba(194,65,12,.35)]">秋</div>
+          <div className="w-[40px] h-[40px] rounded-xl grid place-items-center bg-gradient-to-br from-accent to-accent-deep text-white text-2xl font-extrabold shadow-[0_6px_18px_rgba(194,65,12,.35)]">秋</div>
           <div><b className="font-extrabold text-ink">展秋运营</b><small className="block text-xs tracking-widest text-muted mt-0.5">多店协同工作台</small></div>
         </div>
         <nav className="grid gap-1.5 mt-9">
@@ -167,7 +174,7 @@ export default function App() {
                 {active && (
                   <motion.span layoutId="sidebar-active-pill"
                     transition={{ type: 'spring', stiffness: 380, damping: 30 }}
-                    className="absolute inset-0 rounded-[12px] bg-gradient-to-r from-[#fef0d9] to-[#fdf4e5] border border-[#f3d9ae]/80 shadow-[0_4px_14px_-4px_rgba(180,83,9,.22)]"
+                    className="absolute inset-0 rounded-[12px] bg-gradient-to-r from-[#fef0d9] to-[#fdf4e5] border border-line-strong/80 shadow-[0_4px_14px_-4px_rgba(180,83,9,.22)]"
                     style={{ zIndex: 0 }} />
                 )}
                 <Icon className="w-4 h-4 relative z-10 shrink-0" />
@@ -193,7 +200,7 @@ export default function App() {
           <div className="flex items-center gap-2">
             <button className="btn text-sm" onClick={() => { setView('messages') }}>
               <Bell className="w-4 h-4 text-accent-ink" />消息
-              <b className="ml-0.5 px-2 py-0.5 rounded-full bg-accent text-white text-xs tabular-nums">{data.notifications.filter(n => n.confirmed_at === null).length}</b>
+              <b className="ml-0.5 px-2 py-0.5 rounded-full bg-accent-deep text-white text-xs tabular-nums">{data.notifications.filter(n => n.confirmed_at === null).length}</b>
             </button>
             <button className="btn text-sm" onClick={() => refresh(true)} disabled={refreshing}>
               <RefreshCw className={'w-4 h-4 ' + (refreshing ? 'animate-spin text-accent-ink' : '')} />刷新
@@ -205,6 +212,7 @@ export default function App() {
             {view === 'home' && (boss
               ? <BossHome data={data} refresh={refresh} openRequest={openRequest} showToast={showToast} />
               : <EmployeeHome data={data} refresh={refresh} showToast={showToast} />)}
+            <Suspense fallback={<div className="card py-10 text-center text-sm text-muted">正在载入页面…</div>}>
             {view === 'messages' && <Messages data={data} onAck={onAck} />}
             {view === 'records' && <Records data={data} onOpenTask={task => setTaskOpen(task)} showToast={showToast} refresh={refresh} />}
             {view === 'reports' && <Reports data={data} />}
@@ -213,6 +221,7 @@ export default function App() {
             {view === 'business' && <Business data={data} refresh={refresh} showToast={showToast} />}
             {view === 'settings' && <Settings data={data} refresh={refresh} showToast={showToast} />}
             {!validView && <StatusErrorPage code="404" onHome={() => setView('home')} onRetry={() => refresh(true)} />}
+            </Suspense>
           </motion.main>
         </AnimatePresence>
         <footer className="text-xs text-muted mt-8 leading-relaxed">仅同步工作台任务状态，不监控抖店或拍单软件中的真实点击。任务数量不代表经营收益。</footer>
@@ -246,7 +255,7 @@ export default function App() {
               <div className="grid grid-cols-3 gap-3">
                 {navDefs.map(n => (
                   <button key={n.id} onClick={() => { setView(n.id); setMoreOpen(false) }}
-                    className={'py-3 rounded-xl text-[13px] font-semibold border transition-colors duration-200 ' + (view === n.id ? 'bg-accent-bg border-[#f3d9ae] text-accent-ink' : 'bg-surface-2 border-line text-ink-2')}>
+                    className={'py-3 rounded-xl text-[13px] font-semibold border transition-colors duration-200 ' + (view === n.id ? 'bg-accent-bg border-line-strong text-accent-ink' : 'bg-surface-2 border-line text-ink-2')}>
                     {n.label}
                   </button>
                 ))}
@@ -311,6 +320,12 @@ function RequestModalHost() {
     setNote(''); setFinalPrice(''); setPresaleAction('keep'); setRiskChecked(false); setDeleteConfirmed(false); setEntries([])
   }, [state])
   const close = () => setState(null)
+  useEffect(() => {
+    if (!state) return
+    const onKey = e => { if (e.key === 'Escape') setState(null) }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [state])
   if (!state) return null
   const { r, data, refresh, showToast } = state
   const task = data.tasks.find(t => t.id === r.task_id)
@@ -469,7 +484,7 @@ function DispatchModal({ data, onClose, refresh, showToast }) {
         <h3 className="font-bold text-[14px] mt-4">派给谁（必选 · 至少勾选一名员工）</h3>
         <div className="flex flex-wrap gap-2 mt-2">
           {data.employees.map(e => (
-            <label key={e.id} className={'flex items-center gap-2 px-3 py-2 rounded-xl border text-sm font-semibold cursor-pointer transition-colors duration-200 ' + (empIds.has(e.id) ? 'bg-accent-bg border-[#f3d9ae] text-accent-ink' : 'bg-surface-2 border-line text-ink-2')}>
+            <label key={e.id} className={'flex items-center gap-2 px-3 py-2 rounded-xl border text-sm font-semibold cursor-pointer transition-colors duration-200 ' + (empIds.has(e.id) ? 'bg-accent-bg border-line-strong text-accent-ink' : 'bg-surface-2 border-line text-ink-2')}>
               <input type="checkbox" checked={empIds.has(e.id)} onChange={() => toggle(setEmpIds, e.id)} className="accent-[#d97706]" />{e.name || e.username}
             </label>
           ))}
@@ -477,7 +492,7 @@ function DispatchModal({ data, onClose, refresh, showToast }) {
         <h3 className="font-bold text-[14px] mt-4">涉及店铺（可不选 · 店铺按各人的权限分配）</h3>
         <div className="flex flex-wrap gap-2 mt-2">
           {data.shops.map(s => (
-            <label key={s.id} className={'flex items-center gap-2 px-3 py-2 rounded-xl border text-sm font-semibold cursor-pointer transition-colors duration-200 ' + (shopIds.has(s.id) ? 'bg-accent-bg border-[#f3d9ae] text-accent-ink' : 'bg-surface-2 border-line text-ink-2')}>
+            <label key={s.id} className={'flex items-center gap-2 px-3 py-2 rounded-xl border text-sm font-semibold cursor-pointer transition-colors duration-200 ' + (shopIds.has(s.id) ? 'bg-accent-bg border-line-strong text-accent-ink' : 'bg-surface-2 border-line text-ink-2')}>
               <input type="checkbox" checked={shopIds.has(s.id)} onChange={() => toggle(setShopIds, s.id)} className="accent-[#d97706]" />{s.alias} {s.name}
             </label>
           ))}

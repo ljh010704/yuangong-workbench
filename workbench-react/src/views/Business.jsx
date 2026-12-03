@@ -234,7 +234,7 @@ function CreateCaseModal({ data, onClose, refresh, showToast }) {
         <label className="block text-[13px] font-semibold text-ink-2 mt-4">本次售后申请标识（同订单新申请用不同标识）
           <input value={application} onChange={e => setApplication(e.target.value)} className="w-full border border-line-strong rounded-[10px] px-3 py-2.5 mt-2 text-base bg-white" />
         </label>
-        <div className="grid grid-cols-2 gap-4 mt-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-4">
           <label className="block text-[13px] font-semibold text-ink-2">售后类型
             <select value={kind} onChange={e => setKind(e.target.value)} className="w-full border border-line-strong rounded-[10px] px-3 py-2.5 mt-2 text-base bg-white">
               <option>仅退款</option><option>退货退款</option><option>物流异常</option><option>其他</option>
@@ -250,7 +250,7 @@ function CreateCaseModal({ data, onClose, refresh, showToast }) {
             {scenarios.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
           </select>
         </label>
-        <div className="grid grid-cols-2 gap-4 mt-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-4">
           <label className="block text-[13px] font-semibold text-ink-2">当前等待对象（可选）
             <select value={wait} onChange={e => setWait(e.target.value)} className="w-full border border-line-strong rounded-[10px] px-3 py-2.5 mt-2 text-base bg-white">
               <option value="">暂不设置</option>
@@ -421,7 +421,7 @@ function ManageShopModal({ shop, data, onClose, refresh, showToast }) {
           <input value={reason} onChange={e => setReason(e.target.value)} className={fieldCls} />
         </label>
       )}
-      <div className="grid grid-cols-2 gap-3 mt-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3">
         <label className="block text-[13px] font-semibold text-ink-2">在售商品参考目标（非硬任务量）
           <input type="number" min="0" value={target} onChange={e => setTarget(e.target.value)} className={fieldCls} />
         </label>
@@ -438,7 +438,7 @@ function ManageShopModal({ shop, data, onClose, refresh, showToast }) {
           <option value="true">启用</option>
         </select>
       </label>
-      <button className="text-accent-ink text-[13px] bg-transparent border-0 mt-3 px-0" onClick={loadHistory}>查看负责人变更记录</button>
+      <button className="text-accent-ink text-[13px] bg-transparent border-0 mt-3 px-2 py-2 md:py-1 min-h-[38px] md:min-h-0" onClick={loadHistory}>查看负责人变更记录</button>
       {history && (
         <div className="mt-2 border border-line rounded-lg p-3">
           {(!history.history || !history.history.length) && (!history.scheduled || !history.scheduled.length) && <p className="source-note">暂无变更记录</p>}
@@ -574,7 +574,7 @@ function OrderPreviewModal({ batch, uid, onClose, refresh, showToast }) {
           </tbody>
         </table>
       </div>
-      <div className="grid grid-cols-2 gap-3 mt-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-4">
         <label className="block text-[13px] font-semibold text-ink-2">利润差异已核实
           <select value={accept} onChange={e => setAccept(e.target.value)} className={fieldCls}>
             <option value="false">尚未核实</option>
@@ -764,7 +764,7 @@ function CreateProductModal({ b, data, onClose, refresh, showToast }) {
           {shops.map(s => <option key={s.id} value={s.id}>{s.alias} {s.name}</option>)}
         </select>
       </label>
-      <div className="grid grid-cols-2 gap-3 mt-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3">
         <label className="block text-[13px] font-semibold text-ink-2">SKU
           <input value={sku} onChange={e => setSku(e.target.value)} className={fieldCls} />
         </label>
@@ -778,7 +778,7 @@ function CreateProductModal({ b, data, onClose, refresh, showToast }) {
       <label className="block text-[13px] font-semibold text-ink-2 mt-3">数据来源
         <input value={source} onChange={e => setSource(e.target.value)} className={fieldCls} />
       </label>
-      <div className="grid grid-cols-2 gap-3 mt-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3">
         <label className="block text-[13px] font-semibold text-ink-2">曝光（缺失留空）
           <input type="number" min="0" value={impressions} onChange={e => setImpressions(e.target.value)} className={fieldCls} />
         </label>
@@ -818,7 +818,7 @@ function ProductMetricsModal({ p, data, onClose, refresh, showToast }) {
     <ModalShell onClose={onClose} width={480} label="更新数据">
       <ModalHead eyebrow="缺失不是零" title="更新商品人工核实数据" onClose={onClose} />
       <p className="source-note mt-2">{p.sku} · {p.name}</p>
-      <div className="grid grid-cols-2 gap-3 mt-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3">
         <label className="block text-[13px] font-semibold text-ink-2">曝光（缺失留空）
           <input type="number" min="0" value={impressions} onChange={e => setImpressions(e.target.value)} className={fieldCls} />
         </label>
@@ -928,7 +928,7 @@ function FirstOrderModal({ p, data, onClose, refresh, showToast }) {
     <ModalShell onClose={onClose} width={560} label="首单利润">
       <ModalHead eyebrow="精确到分" title="首单利润核算" onClose={onClose} />
       <p className="source-note mt-2">{p.sku} · {p.name}</p>
-      <div className="grid grid-cols-2 gap-3 mt-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3">
         <label className="block text-[13px] font-semibold text-ink-2">首单内部标识
           <input value={order} onChange={e => setOrder(e.target.value)} className={fieldCls} />
         </label>
@@ -936,7 +936,7 @@ function FirstOrderModal({ p, data, onClose, refresh, showToast }) {
           <input value={source} onChange={e => setSource(e.target.value)} className={fieldCls} />
         </label>
       </div>
-      <div className="grid grid-cols-2 gap-3 mt-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3">
         {COST_ITEMS.map(([k, label]) => (
           <label key={k} className="block text-[13px] font-semibold text-ink-2">{label}（未知留空）
             <input type="number" step="0.01" value={costs[k] ?? ''} onChange={e => setCosts(v => ({ ...v, [k]: e.target.value }))} className={fieldCls} />
@@ -1204,7 +1204,7 @@ function CaseCostModal({ caseId, uid, onClose, onDone, showToast }) {
   return (
     <ModalShell onClose={onClose} width={520} label="登记费用">
       <ModalHead eyebrow="不重复扣费" title="登记实际运费或售后损失" onClose={onClose} />
-      <div className="grid grid-cols-2 gap-3 mt-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3">
         <label className="block text-[13px] font-semibold text-ink-2">费用类别
           <select value={kind} onChange={e => setKind(e.target.value)} className={fieldCls}>
             {COST_KINDS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
@@ -1216,7 +1216,7 @@ function CaseCostModal({ caseId, uid, onClose, onDone, showToast }) {
           </select>
         </label>
       </div>
-      <div className="grid grid-cols-2 gap-3 mt-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3">
         <label className="block text-[13px] font-semibold text-ink-2">本笔费用唯一凭据标识
           <input value={ref} onChange={e => setRef(e.target.value)} className={fieldCls} />
         </label>
@@ -1290,7 +1290,7 @@ function TemplateModal({ t, data, onClose, refresh, showToast }) {
   return (
     <ModalShell onClose={onClose} width={540} label="经营模板">
       <ModalHead eyebrow="后续任务生效" title="调整经营模板" onClose={onClose} />
-      <div className="grid grid-cols-2 gap-3 mt-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3">
         <label className="block text-[13px] font-semibold text-ink-2">上午逐店售后小时
           <input type="number" min="0" max="23" value={am} onChange={e => setAm(e.target.value)} className={fieldCls} />
         </label>

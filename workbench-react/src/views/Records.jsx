@@ -55,6 +55,7 @@ export default function Records({ data, onOpenTask, showToast, refresh }) {
 
   return (
     <div>
+      <h2 className="sr-only">任务记录筛选与列表</h2>
       <div className="record-tools flex flex-wrap gap-2 mb-4">
         <input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="搜索任务标题（全历史分页检索）"
           className="flex-1 min-w-[240px] border border-line-strong rounded-[12px] px-3 py-2.5 text-sm bg-white/90" />
@@ -92,8 +93,8 @@ export default function Records({ data, onOpenTask, showToast, refresh }) {
         <AnimatePresence initial={false}>
           {items.map(task => (
             <motion.article key={task.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}
-              transition={{ duration: 0.16, ease: 'easeOut' }} className="card request cursor-pointer active:scale-[.99]"
-              onClick={() => onOpenTask(task)}>
+              transition={{ duration: 0.16, ease: 'easeOut' }} role="button" tabIndex={0} className="card request cursor-pointer active:scale-[.99]"
+              onClick={() => onOpenTask(task)} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpenTask(task) } }}>
               <div className="flex items-center gap-2 flex-wrap">
                 <span className={'badge ' + (task.status === 'completed' ? 'badge-green' : task.status === 'submitted' ? 'badge-orange' : '')}>{names[task.status]}</span>
                 {boss && task.status === 'submitted' && (

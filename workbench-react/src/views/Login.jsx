@@ -69,9 +69,9 @@ export default function Login({ onLogin, rememberState }) {
       <section className="login-card max-w-[420px] w-full mx-auto lg:mx-0">
         <div className="brand-mark w-[41px] h-[41px] rounded-xl grid place-items-center bg-gradient-to-br from-[#f7a828] to-[#b45309] text-white text-2xl font-extrabold shadow-[0_4px_14px_rgba(180,83,9,.4)] mb-8">秋</div>
         <span className="eyebrow">展秋运营 · 多店协同工作台</span>
-        <p className="login-headline text-[40px] leading-[1.45] mt-4 font-extrabold tracking-tight text-ink">
+        <h1 className="login-headline text-[40px] leading-[1.45] mt-4 font-extrabold tracking-tight text-ink">
           多店一心，<br /><span className="text-accent-ink">稳步增长。</span>
-        </p>
+        </h1>
         <p className="text-muted mt-6 leading-relaxed">内部多店协同工作台——任务、选品、售后一站闭环。<br />员工专注执行，老板及时决策。</p>
         <form onSubmit={submit} className="mt-6">
           <label className="block text-[13px] font-semibold text-ink-2 mb-1">用户名
